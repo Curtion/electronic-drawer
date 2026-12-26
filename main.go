@@ -95,7 +95,7 @@ func (a *app) view() {
 		})
 	})
 	if a.page.Peek() == "" {
-		a.open(a.saved, false)
+		window.Post(func() { a.open(a.saved, false) })
 	}
 }
 

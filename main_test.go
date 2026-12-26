@@ -36,7 +36,12 @@ func launch(t *testing.T, dir string) screen {
 	a := newApp(dir)
 	a.httpPort = 0
 	tt := ui.NewTester(a.view, 1280, 800)
-	t.Cleanup(tt.Close)
+	t.Cleanup(func() {
+		defer tt.Close()
+		if writes := tt.OwnedWrites(); len(writes) > 0 {
+			t.Errorf("视图渲染期间写入了 signal: %v", writes)
+		}
+	})
 	return screen{tt, t}
 }
 
