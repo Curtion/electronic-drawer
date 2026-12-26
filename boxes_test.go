@@ -1,0 +1,191 @@
+package main
+
+import (
+	"testing"
+	"time"
+
+	"github.com/Curtion/electronic-drawer/internal/drawer"
+	"github.com/egoist/mygo/ui"
+)
+
+func TestDeleteConfirmationExpiresWhenAnotherDeviceRenamesOrResizesTheBox(t *testing.T) {
+	s, db, slot := searchScreen(t)
+	s.click("元件盒")
+	s.expect("格子 A1")
+	s.click("删除元件盒")
+	s.expect("「常用」中有 4 个已占格子")
+	if _, err := db.SaveBox(t.Context(), drawer.Box{ID: slot.BoxID, Name: "已改名", Rows: 2, Cols: 4}); err != nil {
+		t.Fatal(err)
+	}
+	s.click("确认删除")
+	s.leave("确认删除")
+	s.expect("重新确认")
+	s.click("刷新")
+	s.expect("已改名", "已占  4 / 8")
+}
+
+func TestBoxRefreshKeepsAnUnsubmittedDraftAndCatchesUpAfterClosing(t *testing.T) {
+	s, db, first := searchScreen(t)
+	s.click("元件盒")
+	s.expect("格子 A1")
+	s.click("格子 A1")
+	s.click("编辑元器件")
+	s.fill("型号", "未保存的草稿")
+	s.SetWindowActive(false)
+	if _, err := db.SaveBox(t.Context(), drawer.Box{ID: first.BoxID, Name: "常用", Rows: 1, Cols: 5}); err != nil {
+		t.Fatal(err)
+	}
+	s.SetWindowActive(true)
+	s.Advance(5 * time.Second)
+	if !s.Focused("型号") || !s.HasText("未保存的草稿") {
+		t.Fatal("刷新丢失了型号草稿或焦点")
+	}
+	s.click("取消")
+	s.click("返回列表")
+	s.expect("格子 A5", "已占  4 / 5")
+	if !s.Checked("格子 A1") {
+		t.Fatal("刷新改变了原有的格子选择")
+	}
+}
+
+func (s screen) newBox(name, rows, cols string) {
+	s.t.Helper()
+	s.click("新建元件盒")
+	s.fill("元件盒名称", name)
+	s.fill("行数", rows)
+	s.fill("列数", cols)
+	s.click("创建")
+}
+
+func TestCreatingBoxShowsItsLabelDimensionsAndUsage(t *testing.T) {
+	s := workspace(t)
+	s.click("元件盒")
+	s.expect("还没有元件盒")
+	s.newBox("  电阻 01  ", "6", "8")
+	s.expect("电阻 01", "6×8", "0 / 48")
+	if !s.HasExactText("电阻 01") || s.HasText("  电阻 01  ") {
+		t.Fatal("元件盒贴标未去除首尾空白")
+	}
+	s.click("检索与筛选")
+	s.click("元件盒")
+	s.expect("电阻 01", "0 / 48")
+}
+
+func TestBoxFormRejectsBlankDuplicateAndInvalidDimensionsWithoutClosing(t *testing.T) {
+	s := workspace(t)
+	s.click("元件盒")
+	s.expect("还没有元件盒")
+	s.newBox("　 ", "6", "8")
+	s.expect("请输入元件盒名称")
+	s.fill("元件盒名称", "电容")
+	s.fill("行数", "0")
+	s.click("创建")
+	s.expect("行数和列数必须为正整数")
+	s.fill("行数", "6")
+	s.fill("列数", "1.5")
+	s.click("创建")
+	s.expect("行数和列数必须为正整数")
+	s.fill("列数", "8")
+	s.click("创建")
+	s.expect("0 / 48")
+	s.newBox(" 电容  ", "2", "3")
+	s.expect("元件盒名称已存在")
+	s.fill("元件盒名称", "电感")
+	s.click("创建")
+	s.expect("电感", "电容", "0 / 6", "0 / 48")
+}
+
+func TestBoxGridHeadersAndSelectionFollowThePhysicalBox(t *testing.T) {
+	s := workspace(t)
+	s.click("元件盒")
+	s.expect("还没有元件盒")
+	s.newBox("电阻", "6", "8")
+	s.expect("0 / 48")
+	for _, header := range []string{"A", "B", "C", "D", "E", "F", "1", "2", "3", "4", "5", "6", "7", "8"} {
+		if !s.HasExactText(header) {
+			t.Fatalf("缺少表头 %s", header)
+		}
+	}
+	s.click("格子 A1")
+	s.expect("已选格子 A1")
+	s.click("格子 F8")
+	s.expect("已选格子 F8")
+	if s.Checked("格子 A1") || !s.Checked("格子 F8") {
+		t.Fatal("高亮没有跟随选中的格子")
+	}
+}
+
+func TestEditingBoxCanGrowPastZAndTrimBackToOneSlot(t *testing.T) {
+	s := workspace(t)
+	s.click("元件盒")
+	s.expect("还没有元件盒")
+	s.newBox("电感", "1", "1")
+	s.expect("0 / 1")
+	s.newBox("电阻", "2", "3")
+	s.expect("0 / 6")
+	s.click("编辑元件盒")
+	s.fill("元件盒名称", "  电感  ")
+	s.fill("行数", "27")
+	s.fill("列数", "12")
+	s.click("保存修改")
+	s.expect("元件盒名称已存在")
+	s.fill("元件盒名称", "  贴片电阻  ")
+	s.click("保存修改")
+	s.expect("贴片电阻", "27×12", "0 / 324", "格子 AA12")
+	if !s.HasExactText("Z") || !s.HasExactText("AA") || !s.HasExactText("贴片电阻") {
+		t.Fatal("缺少 Z、AA 表头或名称首尾仍有空白")
+	}
+	grid, ok := s.Find("元件盒网格")
+	if !ok {
+		t.Fatal("元件盒网格未显示")
+	}
+	s.Scroll(grid.Center(), 5000, 5000)
+	s.click("格子 AA12")
+	s.expect("已选格子 AA12")
+	cell, ok := s.AccessByRole(ui.RoleButton, "格子 AA12")
+	if !ok || cell.Offscreen || cell.Bounds != cell.UnclippedBounds {
+		t.Fatalf("滚动后 AA12 没有完全显示：%+v / %+v", cell.Bounds, cell.UnclippedBounds)
+	}
+	s.click("编辑元件盒")
+	s.fill("行数", "28")
+	s.fill("列数", "13")
+	s.click("保存修改")
+	s.expect("格子 AB13", "已选格子 AA12")
+	cell, ok = s.AccessByRole(ui.RoleButton, "格子 AA12")
+	if !ok || !s.Checked("格子 AA12") || cell.Offscreen || cell.Bounds != cell.UnclippedBounds {
+		t.Fatal("扩容后没有滚动到原有的选中格子")
+	}
+	s.click("编辑元件盒")
+	s.fill("行数", "1")
+	s.fill("列数", "1")
+	s.click("保存修改")
+	s.expect("1 行 × 1 列")
+	if s.HasText("格子 AA12") || s.HasText("格子 A2") || !s.HasText("格子 A1") {
+		t.Fatal("缩小元件盒后格子或选中状态错误")
+	}
+}
+
+func TestDeletingOnlyTheSelectedBoxRefreshesTheListAndGrid(t *testing.T) {
+	s := workspace(t)
+	s.click("元件盒")
+	s.expect("还没有元件盒")
+	s.newBox("电阻", "3", "2")
+	s.expect("0 / 6")
+	s.newBox("电感", "1", "4")
+	s.expect("0 / 4")
+	s.click("电阻")
+	s.expect("格子 C2")
+	s.click("删除元件盒")
+	s.click("取消")
+	s.expect("格子 C2")
+	s.click("删除元件盒")
+	s.click("确认删除")
+	s.leave("电阻")
+	s.expect("电感", "格子 A4")
+	if s.HasText("格子 C2") {
+		t.Fatal("删除元件盒后仍展示旧网格")
+	}
+	s.click("删除元件盒")
+	s.click("确认删除")
+	s.expect("还没有元件盒")
+}

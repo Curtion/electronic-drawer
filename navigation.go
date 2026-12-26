@@ -1,0 +1,59 @@
+package main
+
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+func icon(paths string) *ui.SVG {
+	return ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><g stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round">` + paths + `</g></svg>`))
+}
+
+var navigation = []struct {
+	label string
+	glyph *ui.SVG
+}{
+	{"检索与筛选", icon(`<circle cx="10" cy="10" r="6.5"/><path d="M15 15l6 6"/>`)},
+	{"元件盒", icon(`<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 12h18M9 4v16m6-16v16"/>`)},
+	{"元器件库", icon(`<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3M18 9h3m-3 6h3M10 10h4v4h-4z"/>`)},
+	{"分类管理", icon(`<path d="M4 6v12h5M4 10h5"/><rect x="9" y="7" width="11" height="6" rx="1"/><rect x="9" y="15" width="11" height="6" rx="1"/>`)},
+	{"数据库设置", icon(`<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0"/>`)},
+}
+
+func (a *app) sidebar(page string) {
+	ui.Column().Style(s.Width(184), s.Background(surface), s.Gap(5), s.Padding(22, 14, 16, 14)).Children(func() {
+		brand()
+		ui.Box().Style(s.Height(20))
+		for _, item := range navigation {
+			if item.label == "数据库设置" {
+				ui.Spacer()
+				ui.Row().Style(s.Padding(8, 12), s.Gap(8)).Children(func() {
+					ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(accent))
+					ui.Text("已连接 PostgreSQL").Style(muted, s.FontSize(12))
+				})
+				ui.Divider()
+			}
+			ui.ButtonBase().Label(item.label).Style(
+				s.Height(40), s.Padding(0, 12), s.Radius(7), s.Gap(10), s.Justify(s.Start),
+				s.Hover(s.Background(canvas)),
+				s.When(item.label == page, s.Background(tint), s.TextColor(accent), s.FontWeight(s.Bold)),
+			).Disabled(a.connection.busy).OnClick(func() { a.page.Set(item.label) }).Children(func() {
+				ui.Icon(item.glyph).Style(s.Width(18), s.Height(18))
+				ui.Text(item.label).Style(s.FontSize(14))
+			})
+		}
+	})
+	ui.Box().Style(s.Width(1), s.Background(line))
+}
+
+func pageHeader(label string, actions func()) {
+	ui.Row().Style(s.Gap(12)).Children(func() {
+		ui.Text(label).Style(heading)
+		ui.Spacer()
+		if actions != nil {
+			actions()
+		}
+	})
+}
+
+var pageStyle = s.Of(s.Grow(1), s.MinHeight(0), s.Padding(22), s.Gap(16))

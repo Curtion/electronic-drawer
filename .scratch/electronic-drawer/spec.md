@@ -1,4 +1,4 @@
-Status: ready-for-agent
+Status: resolved
 
 # 电子元件盒管理系统（Electronic Drawer）需求规格
 
@@ -168,3 +168,19 @@ Status: ready-for-agent
 - 本规格严格遵循仓库领域词汇表（`GLOSSARY.md`）与既有架构决策记录（ADR-0001、ADR-0002、ADR-0003）。
 - 实物参考样盒为常见 48 格不可分拆翻盖盒（如 T156，`6×8` 规则网格），规格中的默认网格交互与坐标标注优先确保 48~72 格高密度布局在桌面窗口下清晰可读、定位快捷。
 - 数据库与领域模型已自然预留后续演进入口：后续若需引入**立创编号**自动补全、CSV/BOM 导入或标签打印导出，均可在不推翻现有核心表结构的前提下增量扩展。
+
+## Comments
+
+7 张工单共 46 项验收通过。[评审记录](review.md)列出两组发现和对应修复。
+
+| 工单 | 实现提交 |
+| --- | --- |
+| [01 连接与迁移](issues/01-app-shell-db-config-and-migrations.md) | `757a777` |
+| [02 元件盒](issues/02-box-management-and-grid-view.md) | `f774325` |
+| [03 分类](issues/03-category-and-spec-attribute-management.md) | `2a3be7e` |
+| [04 单格录入](issues/04-slot-component-entry-value-normalization-and-guards.md) | `55d01f9`、`88e29c5` |
+| [05 连续录入与整理](issues/05-continuous-entry-and-slot-move-swap.md) | `86c03c0` |
+| [06 检索与定位](issues/06-lcsc-filtering-value-search-and-slot-highlight.md) | `3f748ea` |
+| [07 元器件库与外链](issues/07-component-catalog-and-lcsc-external-link.md) | `0056ba9` |
+
+在 `23452e6` 上使用启用 TLS 的临时 PostgreSQL 18 和 MyGo `ui.NewTester` 验证。`go test -shuffle=on`、`go test -race` 各通过 71 个顶层用例和 3 个子用例，无跳过。`go vet ./...`、`go tool mygo vet .`、MyGo Windows 构建、隔离配置下的启动与退出、示例检索与格子定位均通过。立创编号跳转以注入回调验证三个入口的目标 URL，另抽查了公开地址。
