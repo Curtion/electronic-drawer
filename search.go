@@ -84,6 +84,23 @@ func searchComponents(service *drawer.Service, query func() drawer.SearchQuery) 
 	}, nil)
 }
 
+type searchModal struct {
+	row              drawer.SearchResult
+	canReturnDetails bool
+	form             *ui.Signal[*componentForm]
+	warning          *ui.Signal[string]
+}
+
+type searchPage struct {
+	app     *app
+	service *drawer.Service
+	results *ui.Async[drawer.SearchResults]
+	opts    *ui.Async[drawer.FilterOptions]
+	job     *task
+	modal   *ui.Signal[*searchModal]
+	message *ui.Signal[string]
+}
+
 func (a *app) search() {
 	f := searchForm{
 		dimension: ui.NewSignal(""), active: ui.NewSignal(""),
@@ -120,28 +137,43 @@ func (a *app) search() {
 		defer cancel()
 		return service.FilterOptions(ctx, selected)
 	}, slices.Equal[[]string])
-	a.onHTTPWrite(nil, func() { ui.RefreshCoalesced(results); ui.RefreshCoalesced(opts) })
+	p := &searchPage{
+		app:     a,
+		service: service,
+		results: results,
+		opts:    opts,
+		job:     newTask(),
+		modal:   ui.NewSignal[*searchModal](nil),
+		message: ui.NewSignal(""),
+	}
+	ready := func() bool { return p.modal.Get() == nil && !p.job.busy.Get() }
+	a.onHTTPWrite(ready, func() { ui.RefreshCoalesced(results); ui.RefreshCoalesced(opts) })
 	ui.Column().Style(pageStyle).Children(func() {
 		ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
 			ui.Text("检索与筛选").Style(heading)
 			ui.SearchField(f.words).Placeholder("搜索型号、主值、封装或标签…").Label("全局搜索").Style(s.Grow(1), s.MinWidth(0), s.Height(36))
-			ui.ButtonBase().Label("刷新").Tooltip("刷新").Style(
-				s.Height(34), s.Width(34), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
-				s.Background(surface), s.BorderWidth(1), s.BorderColor(line), s.TextColor(s.Palette.TextMuted),
-				s.Hover(s.Background(recessed), s.TextColor(s.Palette.Text)),
-			).OnClick(func() { ui.Refresh(results); ui.Refresh(opts) }).Children(func() {
-				ui.Icon(refreshGlyph).Style(s.Width(16), s.Height(16))
-			})
+			refreshIconButton(p.job.busy, func() { p.message.Set(""); ui.Refresh(results); ui.Refresh(opts) })
+		})
+		ui.Show(func() bool { return p.message.Get() != "" }, func() {
+			ui.Text(p.message).Style(s.TextColor(s.Palette.Danger), s.FontSize(13))
 		})
 		ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch), s.Gap(14)).Children(func() {
-			f.filters(opts)
-			a.searchResults(f, results)
+			f.filters(opts, ready)
+			p.searchResults(f, ready)
 		})
 	})
+
+	// Refuse dismissing dialogs while a database mutation or catalog read is in flight.
+	ui.Watch(p.modal.Get, func(cur, prev *searchModal) {
+		if cur == nil && prev != nil && p.job.busy.Peek() {
+			p.modal.Set(prev)
+		}
+	})
+	ui.DialogFor(p.modal, p.dialog)
 }
 
-func (f searchForm) filters(opts *ui.Async[drawer.FilterOptions]) {
-	options := liveData(opts, nil)
+func (f searchForm) filters(opts *ui.Async[drawer.FilterOptions], ready func() bool) {
+	options := liveData(opts, ready)
 	ui.Column().Style(panel, s.Width(216), s.Padding(14), s.Gap(12)).Children(func() {
 		ui.Row().Style(s.Align(s.Center)).Children(func() {
 			ui.Text("筛选").Style(subheading)
@@ -245,12 +277,12 @@ func (f searchForm) choicesRow(key, label string, values []string) {
 	})
 }
 
-func (a *app) searchResults(f searchForm, results *ui.Async[drawer.SearchResults]) {
-	matches := liveData(results, nil)
+func (p *searchPage) searchResults(f searchForm, ready func() bool) {
+	matches := liveData(p.results, ready)
 	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(10)).Children(func() {
 		ui.Row().Style(s.Height(32), s.Gap(12), s.Align(s.Center)).Children(func() {
 			ui.Dynamic(func() {
-				if results.Err() == nil {
+				if p.results.Err() == nil {
 					ui.Text(fmt.Sprintf("找到 %d 项", len(matches.Get().Rows))).Style(subheading)
 				}
 			})
@@ -261,7 +293,7 @@ func (a *app) searchResults(f searchForm, results *ui.Async[drawer.SearchResults
 			})
 		})
 		ui.Dynamic(func() {
-			if err := results.Err(); err != nil {
+			if err := p.results.Err(); err != nil {
 				ui.Text(err.Error()).Style(s.TextColor(s.Palette.Danger), s.FontSize(13))
 				return
 			}
@@ -271,19 +303,145 @@ func (a *app) searchResults(f searchForm, results *ui.Async[drawer.SearchResults
 				ui.Column().Style(panel, s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(12)).Children(func() {
 					ui.Icon(boxGlyph).Style(s.Width(40), s.Height(40), s.TextColor(accent))
 					if filtered {
-						ui.Button("清空筛选").Style(s.Height(34)).OnClick(f.clearAll)
+						controlButton("清空筛选", nil, secondaryBtn).OnClick(f.clearAll)
 						return
 					}
-					ui.PrimaryButton("前往元件盒").Style(primary).OnClick(func() { a.page.Set("元件盒") })
+					controlButton("前往元件盒", boxGlyph, primary).OnClick(func() { p.app.page.Set("元件盒") })
 				})
 				return
 			}
 			trackWidth := scrollbar.TrackWidth
 			ui.ScrollView().Style(s.MinHeight(0), s.Gap(8), s.MarginRight(-trackWidth), s.PaddingRight(trackWidth)).Children(func() {
 				for _, row := range rows {
-					a.resultCard(row, nil)
+					item := row
+					p.app.resultCard(item, func() {
+						actionButton("详情", eyeGlyph, secondaryBtn).Disabled(p.job.busy).OnClick(func() { p.inspect(item) })
+						actionButton("编辑", editGlyph, accentBtn).Disabled(p.job.busy).OnClick(func() { p.startEdit(item) })
+					})
 				}
 			})
 		})
+	})
+}
+
+func (p *searchPage) inspect(row drawer.SearchResult) {
+	p.message.Set("")
+	p.modal.Set(&searchModal{
+		row:              row,
+		canReturnDetails: true,
+		form:             ui.NewSignal[*componentForm](nil),
+		warning:          ui.NewSignal(""),
+	})
+}
+
+func (p *searchPage) startEdit(row drawer.SearchResult) {
+	p.message.Set("")
+	run(p.job, func(ctx context.Context) (componentCatalog, error) {
+		return loadComponentCatalog(ctx, p.service)
+	}, func(catalog componentCatalog, err error) {
+		if err != nil {
+			p.message.Set("无法读取标签与参数")
+			return
+		}
+		p.modal.Set(&searchModal{
+			row:     row,
+			form:    ui.NewSignal(newComponentForm(&catalog, row.Component)),
+			warning: ui.NewSignal(""),
+		})
+	})
+}
+
+func (p *searchPage) editFromDetails(m *searchModal) {
+	m.warning.Set("")
+	run(p.job, func(ctx context.Context) (componentCatalog, error) {
+		return loadComponentCatalog(ctx, p.service)
+	}, func(catalog componentCatalog, err error) {
+		if err != nil {
+			m.warning.Set("无法读取标签与参数")
+			return
+		}
+		if p.modal.Peek() == m {
+			m.form.Set(newComponentForm(&catalog, m.row.Component))
+		}
+	})
+}
+
+func (p *searchPage) dialog(m *searchModal, dialog ui.Element) {
+	title := func() string {
+		if m.form.Get() != nil {
+			return "编辑规格"
+		}
+		return "元器件详情"
+	}
+	dialog.Style(s.Width(540), s.MaxHeight(680), s.Padding(18), s.Gap(12), s.Background(surface))
+	ui.Row().Style(s.Gap(10), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		ui.Text(title).Style(heading)
+		ui.Spacer()
+		closeButton(p.job.busy.Get, func() { p.modal.Set(nil) })
+	})
+	ui.Divider()
+	ui.DynamicOn(m.form.Get, func(f *componentForm) {
+		if f == nil {
+			p.detailBody(m)
+			return
+		}
+		p.editBody(m, f)
+	})
+}
+
+func (p *searchPage) detailBody(m *searchModal) {
+	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Gap(14)).Children(func() {
+		componentDetailsContent(m.row.Component, p.app.openURL)
+		ui.Divider()
+		p.app.locationChips(m.row, p.job.busy, func() { p.modal.Set(nil) })
+	})
+	ui.Show(func() bool { return m.warning.Get() != "" }, func() {
+		ui.Text(m.warning).Style(s.TextColor(s.Palette.Danger), s.FontSize(13))
+	})
+	ui.Divider()
+	ui.Row().Style(s.Gap(10), s.Justify(s.End), s.NoShrink(true)).Children(func() {
+		controlButton("关闭", nil, secondaryBtn).Disabled(p.job.busy).OnClick(func() { p.modal.Set(nil) })
+		controlButton("编辑规格", editGlyph, primary).Disabled(p.job.busy).OnClick(func() { p.editFromDetails(m) })
+	})
+}
+
+func (p *searchPage) editBody(m *searchModal, f *componentForm) {
+	if len(f.original.SlotIDs) > 1 {
+		sharedNotice(f.original)
+	}
+	save := func() {
+		draft, ok := f.draft(m.warning)
+		if !ok {
+			return
+		}
+		m.warning.Set("")
+		run(p.job, func(ctx context.Context) (struct{}, error) {
+			return struct{}{}, p.service.UpdateComponent(ctx, draft)
+		}, func(_ struct{}, err error) {
+			if err != nil {
+				m.warning.Set(err.Error())
+				return
+			}
+			p.modal.Set(nil)
+			ui.Refresh(p.results)
+			ui.Refresh(p.opts)
+		})
+	}
+	cancel := func() {
+		if m.canReturnDetails {
+			m.warning.Set("")
+			m.form.Set(nil)
+			return
+		}
+		p.modal.Set(nil)
+	}
+	ui.ScrollView().Style(s.MinHeight(0), s.Grow(1), s.Gap(10), s.Padding(0, 6, 0, 0)).Children(func() { f.fields(save) })
+	ui.Show(func() bool { return m.warning.Get() != "" }, func() {
+		ui.Text(m.warning).Style(s.TextColor(s.Palette.Danger), s.FontSize(13))
+	})
+	ui.Divider()
+	ui.Row().Style(s.Gap(10), s.Justify(s.End), s.NoShrink(true)).Children(func() {
+		controlButton("取消", nil, secondaryBtn).Disabled(p.job.busy).OnClick(cancel)
+		controlButton("保存规格", nil, primary).Disabled(p.job.busy).OnClick(save)
 	})
 }

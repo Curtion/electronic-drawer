@@ -303,3 +303,127 @@ func TestSearchEmptyInventoryOffersBoxEntry(t *testing.T) {
 	s.click("前往元件盒")
 	s.expectEmptyBoxes()
 }
+
+func TestSearchDetailsShowsSpecsLocationsAndNavigatesToSlot(t *testing.T) {
+	s, service, first := searchScreen(t)
+	s.fill("全局搜索", "C14663")
+	s.expect("找到 1 项", "CL10B104KB8NNNC", "详情", "编辑")
+
+	for _, check := range []struct {
+		role  ui.AccessRole
+		label string
+	}{
+		{ui.RoleButton, "详情"},
+		{ui.RoleButton, "编辑"},
+		{ui.RoleLink, "C14663"},
+	} {
+		info, ok := s.AccessByRole(check.role, check.label)
+		if !ok || !fullyVisible(info) {
+			t.Fatalf("窄屏下卡片上的 %q 应完整可见：ok=%v bounds=%+v unclipped=%+v", check.label, ok, info.Bounds, info.UnclippedBounds)
+		}
+	}
+
+	s.click("详情")
+	s.expect("元器件详情", "100nF", "CL10B104KB8NNNC", "0603", "电容", "贴片", "耐压", "50V", "介质", "X7R", "去耦", "常用 · A1", "备用 · AA18", "×12")
+
+	// Entering edit mode from details returns to details on cancel.
+	s.click("编辑规格")
+	s.expect("保存规格", "共用于 2 个格子，保存将同步更新")
+	s.click("取消")
+	s.leave("保存规格")
+	s.expect("元器件详情", "备用 · AA18")
+
+	// Clicking a location chip inside details jumps directly to that slot.
+	s.click("备用 · AA18")
+	s.expect("格子 AA18")
+	cell, ok := s.AccessByRole(ui.RoleButton, "格子 AA18")
+	if !s.Checked("备用") || !s.Checked("格子 AA18") || !ok || !fullyVisible(cell) {
+		t.Fatalf("从元器件详情跳转没有完整显示并高亮备用元件盒的 AA18：%+v / %+v", cell.Bounds, cell.UnclippedBounds)
+	}
+
+	// Unplaced components also show details with the unplaced status and close cleanly.
+	slots, err := service.Slots(t.Context(), first.BoxID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.ClearSlot(t.Context(), slots[3]); err != nil {
+		t.Fatal(err)
+	}
+	s.click("检索与筛选")
+	s.click("包含未入盒")
+	s.fill("全局搜索", "4u7")
+	s.expect("找到 1 项", "4.7uF", "未入盒")
+	s.click("详情")
+	s.expect("元器件详情", "4.7uF", "介质", "X5R", "未入盒")
+	s.click("关闭")
+	s.leave("元器件详情")
+}
+
+func TestSearchEditsSpecsRefreshesFiltersAndHandlesConcurrentUpdates(t *testing.T) {
+	s, db, first := searchScreen(t)
+	s.Resize(1280, 800)
+	s.fill("全局搜索", "C14663")
+	s.expect("找到 1 项", "CL10B104KB8NNNC")
+
+	// Opening edit directly from a card closes on cancel instead of showing details.
+	s.click("编辑")
+	s.expect("保存规格", "共用于 2 个格子，保存将同步更新")
+	s.click("取消")
+	s.leave("保存规格")
+	if s.HasText("元器件详情") {
+		t.Fatal("直接点击编辑后取消不应回退到元器件详情")
+	}
+
+	// Validation error stays open, and saving updates results, filter options, and slots.
+	s.click("编辑")
+	s.expect("保存规格")
+	s.fill("主值", "")
+	s.fill("型号 / 名称", "")
+	s.click("保存规格")
+	s.expect("请填写型号 / 名称或主值")
+
+	s.fill("主值", "100nF")
+	s.fill("型号 / 名称", "CC0603KRX7R9BB104")
+	s.fill("封装", "0805")
+	s.tag("旁路")
+	s.attribute(3, "精度", "±5%")
+	s.fill("备注", "电源去耦")
+	s.click("保存规格")
+	s.leave("保存规格")
+
+	s.expect("CC0603KRX7R9BB104", "0805", "旁路", "精度 ±5%", "电源去耦", "封装 0805")
+	if _, ok := s.AccessByRole(ui.RoleButton, "封装 0805"); !ok {
+		t.Fatal("保存新封装后左侧筛选项未刷新出 0805")
+	}
+	if _, ok := s.AccessByRole(ui.RoleButton, "精度 ±5%"); !ok {
+		t.Fatal("保存新扩展参数后左侧筛选项未刷新出 精度 ±5%")
+	}
+	s.click("筛选标签")
+	s.expect("旁路")
+	s.Key(0, ui.KeyEscape)
+
+	// Open edit dialog, keep draft across background refresh, reject stale save, then catch up on close.
+	s.click("编辑")
+	s.expect("保存规格")
+	s.fill("型号 / 名称", "未保存的搜索页草稿")
+	slots, err := db.Slots(t.Context(), first.BoxID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote := *slots[0].Component
+	remote.Model = "REMOTE-CAP-0805"
+	if err := db.UpdateComponent(t.Context(), remote); err != nil {
+		t.Fatal(err)
+	}
+	s.SetWindowActive(false)
+	s.SetWindowActive(true)
+	s.Advance(5 * time.Second)
+	if !s.Focused("型号 / 名称") || !s.HasText("未保存的搜索页草稿") {
+		t.Fatal("背景刷新丢失了检索页编辑规格弹窗中的草稿或焦点")
+	}
+	s.click("保存规格")
+	s.expect("元器件或存放位置已更改，请刷新后重试")
+	s.click("取消")
+	s.leave("保存规格")
+	s.expect("REMOTE-CAP-0805")
+}

@@ -32,13 +32,7 @@ func (a *app) library() {
 		ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
 			ui.Text("元器件库").Style(heading)
 			ui.SearchField(words).Placeholder("搜索型号、主值、封装或立创编号…").Label("搜索元器件库").Style(s.Grow(1), s.MinWidth(0), s.Height(36))
-			ui.ButtonBase().Label("刷新").Tooltip("刷新").Disabled(p.job.busy).Style(
-				s.Height(34), s.Width(34), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
-				s.Background(surface), s.BorderWidth(1), s.BorderColor(line), s.TextColor(s.Palette.TextMuted),
-				s.Hover(s.Background(recessed), s.TextColor(s.Palette.Text)),
-			).OnClick(func() { p.message.Set(""); ui.Refresh(results) }).Children(func() {
-				ui.Icon(refreshGlyph).Style(s.Width(16), s.Height(16))
-			})
+			refreshIconButton(p.job.busy, func() { p.message.Set(""); ui.Refresh(results) })
 		})
 		ui.Row().Style(s.Align(s.Center), s.Gap(12)).Children(func() {
 			ui.Segmented(stock, "全部", "在盒", "未入盒").Label("在盒状态")
@@ -66,8 +60,8 @@ func (a *app) library() {
 				for _, row := range rows {
 					item := row
 					a.resultCard(item, func() {
-						ui.Button("编辑").Disabled(p.job.busy).OnClick(func() { p.startEdit(item.Component) })
-						ui.Button("删除").Style(s.TextColor(s.Palette.Danger)).Disabled(p.job.busy).OnClick(func() { p.remove.Set(&item) })
+						actionButton("编辑", editGlyph, accentBtn).Disabled(p.job.busy).OnClick(func() { p.startEdit(item.Component) })
+						actionButton("删除", trashGlyph, dangerBtn).Disabled(p.job.busy).OnClick(func() { p.remove.Set(&item) })
 					})
 				}
 			})
@@ -122,8 +116,8 @@ func (p *libraryPage) editor(f *componentForm, dialog ui.Element) {
 	ui.Show(func() bool { return warning.Get() != "" }, func() { ui.Text(warning).Style(s.TextColor(s.Palette.Danger), s.FontSize(13)) })
 	ui.Divider()
 	ui.Row().Style(s.Gap(10), s.Justify(s.End), s.NoShrink(true)).Children(func() {
-		ui.Button("取消").Style(s.Height(34)).Disabled(p.job.busy).OnClick(func() { p.edit.Set(nil) })
-		ui.PrimaryButton("保存规格").Style(primary).Disabled(p.job.busy).OnClick(save)
+		controlButton("取消", nil, secondaryBtn).Disabled(p.job.busy).OnClick(func() { p.edit.Set(nil) })
+		controlButton("保存规格", nil, primary).Disabled(p.job.busy).OnClick(save)
 	})
 }
 
@@ -145,8 +139,8 @@ func (p *libraryPage) confirmDelete(row *drawer.SearchResult, dialog ui.Element)
 	})
 	ui.Text("此操作无法撤销").Style(muted)
 	ui.Row().Style(s.Gap(10), s.Justify(s.End)).Children(func() {
-		ui.Button("取消").Style(s.Height(34)).OnClick(func() { p.remove.Set(nil) })
-		ui.Button("确认删除").Style(s.Height(34), s.TextColor(s.Palette.Danger)).OnClick(func() {
+		controlButton("取消", nil, secondaryBtn).OnClick(func() { p.remove.Set(nil) })
+		controlButton("确认删除", trashGlyph, dangerSolid).OnClick(func() {
 			p.message.Set("")
 			p.remove.Set(nil)
 			run(p.job, func(ctx context.Context) (struct{}, error) {

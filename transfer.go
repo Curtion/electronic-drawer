@@ -82,8 +82,8 @@ func (p *boxPage) moveDialog(sourceSlot *drawer.Slot, dialog ui.Element) {
 			}
 		})
 		ui.Row().Style(s.Justify(s.End), s.Gap(10)).Children(func() {
-			ui.Button("取消").Style(s.Height(34)).OnClick(func() { pending.Set(nil) })
-			ui.PrimaryButton("确认互换").Style(primary).OnClick(func() { pending.Set(nil); commit(to) })
+			controlButton("取消", nil, secondaryBtn).OnClick(func() { pending.Set(nil) })
+			controlButton("确认互换", swapGlyph, primary).OnClick(func() { pending.Set(nil); commit(to) })
 		})
 	})
 	choose := func(slot *drawer.Slot) {
@@ -119,6 +119,6 @@ func (p *boxPage) moveDialog(sourceSlot *drawer.Slot, dialog ui.Element) {
 			ui.Text(message).Style(s.TextColor(s.Palette.Danger), s.FontSize(13))
 		})
 		ui.Spacer()
-		ui.Button("取消").Style(s.Height(34)).Disabled(p.job.busy).OnClick(func() { p.moving.Set(nil) })
+		controlButton("取消", nil, secondaryBtn).Disabled(p.job.busy).OnClick(func() { p.moving.Set(nil) })
 	})
 }

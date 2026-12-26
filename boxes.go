@@ -134,23 +134,12 @@ func (a *app) boxes() {
 }
 
 func (p *boxPage) refreshButton(onClick func()) {
-	ui.ButtonBase().Label("刷新").Tooltip("刷新").Disabled(p.job.busy).Style(
-		s.Height(34), s.Width(34), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
-		s.Background(surface), s.BorderWidth(1), s.BorderColor(line), s.TextColor(s.Palette.TextMuted),
-		s.Hover(s.Background(recessed), s.TextColor(s.Palette.Text)),
-	).OnClick(onClick).Children(func() {
-		ui.Icon(refreshGlyph).Style(s.Width(16), s.Height(16))
-	})
+	refreshIconButton(p.job.busy, onClick)
 }
 
 func (p *boxPage) newBoxButton() {
-	ui.ButtonBase().Label("新建元件盒").Disabled(p.job.busy).Style(
-		primary, s.Padding(0, 12), s.Gap(6), s.Align(s.Center), s.NoShrink(true),
-	).OnClick(func() {
+	controlButton("新建元件盒", plusGlyph, primary).Disabled(p.job.busy).OnClick(func() {
 		p.edit.Set(&drawer.Box{Rows: 6, Cols: 8})
-	}).Children(func() {
-		ui.Icon(plusGlyph).Style(s.Width(15), s.Height(15))
-		ui.Text("新建元件盒").Style(s.FontSize(13), s.FontWeight(s.Bold), s.SingleLine(true))
 	})
 }
 
@@ -388,8 +377,8 @@ func (p *boxPage) confirmDeleteBox(target *deleteBoxTarget, dialog ui.Element) {
 		ui.Text(fmt.Sprintf("将删除「%s」，此操作无法撤销", b.Name)).Style(s.FontSize(13.5), s.BreakAll(true))
 	}
 	ui.Row().Style(s.Gap(10), s.Justify(s.End)).Children(func() {
-		ui.Button("取消").Style(s.Height(34)).Disabled(p.job.busy).OnClick(func() { p.deleting.Set(nil) })
-		ui.Button("确认删除").Style(s.Height(34), s.TextColor(s.Palette.Danger)).Disabled(p.job.busy).OnClick(func() {
+		controlButton("取消", nil, secondaryBtn).Disabled(p.job.busy).OnClick(func() { p.deleting.Set(nil) })
+		controlButton("确认删除", trashGlyph, dangerSolid).Disabled(p.job.busy).OnClick(func() {
 			p.deleting.Set(nil)
 			p.remove(target)
 		})
@@ -401,8 +390,8 @@ func (p *boxPage) confirmClearSlot(slot *drawer.Slot, dialog ui.Element) {
 	ui.Text("清空格子 " + slot.Coordinate() + "？").Style(heading)
 	ui.Text("元器件库中仍保留该规格").Style(s.FontSize(13.5))
 	ui.Row().Style(s.Gap(10), s.Justify(s.End)).Children(func() {
-		ui.Button("取消").Style(s.Height(34)).Disabled(p.job.busy).OnClick(func() { p.clearing.Set(nil) })
-		ui.Button("确认清空").Style(s.Height(34), s.TextColor(s.Palette.Danger)).Disabled(p.job.busy).OnClick(func() {
+		controlButton("取消", nil, secondaryBtn).Disabled(p.job.busy).OnClick(func() { p.clearing.Set(nil) })
+		controlButton("确认清空", trashGlyph, dangerSolid).Disabled(p.job.busy).OnClick(func() {
 			target := *slot
 			p.clearing.Set(nil)
 			p.message.Set("")
@@ -460,8 +449,8 @@ func (p *boxPage) editor(b *drawer.Box, dialog ui.Element) {
 	})
 	ui.Show(func() bool { return message.Get() != "" }, func() { ui.Text(message).Style(s.TextColor(s.Palette.Danger), s.FontSize(13)) })
 	ui.Row().Style(s.Gap(10), s.Justify(s.End)).Children(func() {
-		ui.Button("取消").Disabled(p.job.busy).Style(s.Height(34)).OnClick(func() { p.edit.Set(nil) })
-		ui.PrimaryButton("保存元件盒").Disabled(p.job.busy).Style(primary).OnClick(save)
+		controlButton("取消", nil, secondaryBtn).Disabled(p.job.busy).OnClick(func() { p.edit.Set(nil) })
+		controlButton("保存元件盒", nil, primary).Disabled(p.job.busy).OnClick(save)
 	})
 }
 

@@ -71,7 +71,52 @@ func componentDetails(c drawer.Component) string {
 
 func sharedNotice(c drawer.Component) {
 	ui.Text(fmt.Sprintf("共用于 %d 个格子，保存将同步更新", len(c.SlotIDs))).
-		Style(s.TextColor(accent), s.Background(tint), s.FontSize(13), s.Padding(8, 12), s.Radius(7))
+		Style(s.TextColor(accent), s.Background(tint), s.FontSize(13), s.Padding(8, 12), s.Radius(7), s.NoShrink(true))
+}
+
+func componentDetailsContent(c drawer.Component, openURL func(string)) {
+	ui.Column().Style(s.Background(recessed), s.BorderWidth(1), s.BorderColor(line), s.Radius(8), s.Padding(14), s.Gap(10)).Children(func() {
+		ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+			if c.PrimaryValueRaw != "" {
+				ui.Text(c.PrimaryValueRaw).Style(s.FontSize(20), s.FontWeight(s.Bold), s.BreakAll(true))
+			}
+			if c.Model != "" {
+				ui.Text(c.Model).Style(subheading, s.BreakAll(true), s.MinWidth(0), s.Grow(1))
+			} else {
+				ui.Spacer()
+			}
+			if c.LCSCCode != "" {
+				lcscLink(c.LCSCCode, openURL)
+			}
+		})
+		if c.Package != "" || len(c.Tags) > 0 {
+			ui.Row().Style(s.Wrap(true), s.Gap(6), s.Align(s.Center)).Children(func() {
+				if c.Package != "" {
+					ui.Text(c.Package).Style(s.FontSize(12), s.FontWeight(s.Bold), s.Background(tint), s.TextColor(accent), s.Radius(5), s.Padding(2, 8))
+				}
+				for _, tag := range c.Tags {
+					ui.Text(tag).Style(tagChip, s.Background(surface))
+				}
+			})
+		}
+	})
+	if len(c.Attributes) > 0 || c.Notes != "" {
+		ui.Column().Style(s.Gap(8)).Children(func() {
+			property := func(label, v string) {
+				if v == "" {
+					return
+				}
+				ui.Row().Style(s.Gap(12), s.Align(s.Start)).Children(func() {
+					ui.Text(label).Style(muted, s.Width(96), s.BreakAll(true))
+					ui.Text(v).Style(s.FontSize(13.5), s.MinWidth(0), s.Grow(1), s.BreakAll(true))
+				})
+			}
+			for _, key := range slices.Sorted(maps.Keys(c.Attributes)) {
+				property(key, c.Attributes[key])
+			}
+			property("备注", c.Notes)
+		})
+	}
 }
 
 type attributeRow struct {
@@ -183,7 +228,7 @@ func (f *componentForm) attributeEditor() {
 	ui.Row().Style(s.Align(s.Center)).Children(func() {
 		ui.Text("扩展参数").Style(s.FontSize(13))
 		ui.Spacer()
-		ui.Button("添加参数").Style(s.Height(28), s.Padding(0, 10)).OnClick(func() {
+		actionButton("添加参数", plusGlyph, accentBtn).OnClick(func() {
 			row := attributeRow{f.nextID, ui.NewSignal(""), ui.NewSignal("")}
 			f.nextID++
 			f.attrs.Set(append(slices.Clip(f.attrs.Peek()), row))
@@ -197,7 +242,7 @@ func (f *componentForm) attributeEditor() {
 			ui.Autocomplete(row.value, func() []string {
 				return f.catalog.attributes[strings.TrimSpace(row.key.Get())]
 			}, ui.AutocompleteOptions{OpenOnClick: true}).Placeholder("参数值").Label("参数值 "+n).Style(s.MinWidth(0), s.Grow(1), s.Height(34))
-			ui.Button("移除").Label("移除参数 " + n).Style(s.Height(34)).OnClick(func() {
+			controlButton("移除", trashGlyph, dangerBtn).Label("移除参数 " + n).OnClick(func() {
 				f.attrs.Set(slices.DeleteFunc(slices.Clone(f.attrs.Peek()), func(r attributeRow) bool { return r.id == row.id }))
 			})
 		})

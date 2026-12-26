@@ -101,10 +101,10 @@ func (a *app) settings() {
 				ui.Show(func() bool {
 					return a.service == nil && a.saved != (config.Connection{}) && message.Get() != "" && current() == a.saved
 				}, func() {
-					ui.Button("重试连接").Style(s.Height(34)).Disabled(job.busy).OnClick(func() { a.open(a.saved, false) })
+					controlButton("重试连接", nil, secondaryBtn).Disabled(job.busy).OnClick(func() { a.open(a.saved, false) })
 				})
-				ui.Button("测试连接").Style(s.Height(34)).Disabled(job.busy).OnClick(test)
-				ui.PrimaryButton("保存并连接").Style(primary).Disabled(func() bool { return !success() || job.busy.Get() }).OnClick(func() { a.open(current(), true) })
+				controlButton("测试连接", nil, accentBtn).Disabled(job.busy).OnClick(test)
+				controlButton("保存并连接", nil, primary).Disabled(func() bool { return !success() || job.busy.Get() }).OnClick(func() { a.open(current(), true) })
 			})
 		})
 	})

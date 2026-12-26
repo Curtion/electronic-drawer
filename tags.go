@@ -43,20 +43,14 @@ func (a *app) tags() {
 	a.onHTTPWrite(ready, func() { ui.RefreshCoalesced(p.rows) })
 	ui.Column().Style(pageStyle).Children(func() {
 		pageHeader("标签", func() {
-			ui.ButtonBase().Label("刷新").Tooltip("刷新").Style(
-				s.Height(34), s.Width(34), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
-				s.Background(surface), s.BorderWidth(1), s.BorderColor(line), s.TextColor(s.Palette.TextMuted),
-				s.Hover(s.Background(recessed), s.TextColor(s.Palette.Text)),
-			).OnClick(func() { ui.Refresh(p.rows) }).Children(func() {
-				ui.Icon(refreshGlyph).Style(s.Width(16), s.Height(16))
-			})
-			ui.PrimaryButton("新建标签").Style(primary).Disabled(p.job.busy).OnClick(func() { p.edit.Set(&tagDialog{action: createTag}) })
+			refreshIconButton(p.job.busy, func() { ui.Refresh(p.rows) })
+			controlButton("新建标签", plusGlyph, primary).Disabled(p.job.busy).OnClick(func() { p.edit.Set(&tagDialog{action: createTag}) })
 		})
 		ui.Column().Style(panel, s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.Row().Style(s.Padding(12, 20), s.Gap(12)).Children(func() {
 				ui.Text("名称").Style(subheading, s.Grow(1))
-				ui.Text("关联元器件").Style(muted, s.Width(160))
-				ui.Text("操作").Style(muted, s.Width(220), s.TextAlign(s.End))
+				ui.Text("关联元器件").Style(muted, s.Width(140))
+				ui.Text("操作").Style(muted, s.Width(280), s.TextAlign(s.End))
 			})
 			ui.Divider()
 			ui.ScrollView().Style(s.MinHeight(0), s.Padding(0, 20)).Children(func() {
@@ -82,11 +76,11 @@ func (a *app) tags() {
 func (p *tagPage) row(tag drawer.Tag, canMerge bool) {
 	ui.Row().Style(s.Padding(10, 0), s.Gap(12), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 		ui.Text(tag.Name).Style(subheading, s.FontSize(14.5), s.Grow(1), s.MinWidth(0), s.BreakAll(true))
-		ui.Text(fmt.Sprintf("%d 个元器件", tag.ComponentCount)).Style(muted, s.Width(160))
-		ui.Row().Style(s.Width(220), s.Justify(s.End), s.Gap(8)).Children(func() {
-			ui.Button("重命名").Label("重命名 " + tag.Name).Disabled(p.job.busy).OnClick(func() { p.edit.Set(&tagDialog{tag, renameTag}) })
-			ui.Button("合并").Label("合并 " + tag.Name).Disabled(func() bool { return !canMerge || p.job.busy.Get() }).OnClick(func() { p.edit.Set(&tagDialog{tag, mergeTags}) })
-			ui.Button("删除").Label("删除 " + tag.Name).Style(s.TextColor(s.Palette.Danger)).Disabled(p.job.busy).OnClick(func() { p.edit.Set(&tagDialog{tag, deleteTag}) })
+		ui.Text(fmt.Sprintf("%d 个元器件", tag.ComponentCount)).Style(muted, s.Width(140))
+		ui.Row().Style(s.Width(280), s.Justify(s.End), s.Gap(8)).Children(func() {
+			actionButton("重命名", editGlyph, accentBtn).Label("重命名 " + tag.Name).Disabled(p.job.busy).OnClick(func() { p.edit.Set(&tagDialog{tag, renameTag}) })
+			actionButton("合并", mergeGlyph, secondaryBtn).Label("合并 " + tag.Name).Disabled(func() bool { return !canMerge || p.job.busy.Get() }).OnClick(func() { p.edit.Set(&tagDialog{tag, mergeTags}) })
+			actionButton("删除", trashGlyph, dangerBtn).Label("删除 " + tag.Name).Disabled(p.job.busy).OnClick(func() { p.edit.Set(&tagDialog{tag, deleteTag}) })
 		})
 	})
 }
@@ -179,11 +173,11 @@ func (p *tagPage) editor(d *tagDialog, box ui.Element) {
 	}
 	ui.Show(func() bool { return warning.Get() != "" }, func() { ui.Text(warning).Style(s.TextColor(s.Palette.Danger), s.FontSize(13)) })
 	ui.Row().Style(s.Gap(10), s.Justify(s.End)).Children(func() {
-		ui.Button("取消").Style(s.Height(34)).Disabled(p.job.busy).OnClick(func() { p.edit.Set(nil) })
+		controlButton("取消", nil, secondaryBtn).Disabled(p.job.busy).OnClick(func() { p.edit.Set(nil) })
 		if d.action == deleteTag {
-			ui.Button(action).Style(s.Height(34), s.TextColor(s.Palette.Danger)).Disabled(p.job.busy).OnClick(save)
+			controlButton(action, trashGlyph, dangerSolid).Disabled(p.job.busy).OnClick(save)
 		} else {
-			ui.PrimaryButton(action).Style(primary).Disabled(p.job.busy).OnClick(save)
+			controlButton(action, nil, primary).Disabled(p.job.busy).OnClick(save)
 		}
 	})
 }

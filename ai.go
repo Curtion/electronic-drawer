@@ -54,7 +54,7 @@ func (a *app) aiAccess() {
 					saved.Set(false)
 					problem.Set("")
 				}).OnSubmit(savePort).Label("端口").Style(inputStyle, s.Width(90))
-				ui.Button("保存端口").Style(s.Height(34)).OnClick(savePort)
+				controlButton("保存端口", nil, accentBtn).OnClick(savePort)
 			})
 			ui.Show(func() bool { return problem.Get() != "" }, func() {
 				ui.Text(problem).Style(s.TextColor(s.Palette.Danger))
@@ -78,7 +78,7 @@ func (a *app) skillPreview(address string) {
 		ui.Spacer()
 		ui.Show(copied, func() { ui.Text("已复制").Style(s.TextColor(accent)) })
 		ui.Show(failed, func() { ui.Text("复制失败").Style(s.TextColor(s.Palette.Danger)) })
-		ui.PrimaryButton("复制 Skill").Style(primary).OnClick(func() {
+		controlButton("复制 Skill", nil, primary).OnClick(func() {
 			copied.Set(false)
 			failed.Set(false)
 			a.copyText(skill.Get(), func(err error) {

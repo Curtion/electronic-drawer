@@ -5,8 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -113,51 +111,7 @@ func (e *slotModal) details() {
 	}
 
 	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Gap(14)).Children(func() {
-		// Identity block: value / model + package / tags + LCSC code
-		ui.Column().Style(s.Background(recessed), s.BorderWidth(1), s.BorderColor(line), s.Radius(8), s.Padding(14), s.Gap(10)).Children(func() {
-			ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
-				if c.PrimaryValueRaw != "" {
-					ui.Text(c.PrimaryValueRaw).Style(s.FontSize(20), s.FontWeight(s.Bold), s.BreakAll(true))
-				}
-				if c.Model != "" {
-					ui.Text(c.Model).Style(subheading, s.BreakAll(true), s.MinWidth(0), s.Grow(1))
-				} else {
-					ui.Spacer()
-				}
-				if c.LCSCCode != "" {
-					lcscLink(c.LCSCCode, e.page.openURL)
-				}
-			})
-			if c.Package != "" || len(c.Tags) > 0 {
-				ui.Row().Style(s.Wrap(true), s.Gap(6), s.Align(s.Center)).Children(func() {
-					if c.Package != "" {
-						ui.Text(c.Package).Style(s.FontSize(12), s.FontWeight(s.Bold), s.Background(tint), s.TextColor(accent), s.Radius(5), s.Padding(2, 8))
-					}
-					for _, tag := range c.Tags {
-						ui.Text(tag).Style(tagChip, s.Background(surface))
-					}
-				})
-			}
-		})
-
-		// Extended attributes & notes
-		if len(c.Attributes) > 0 || c.Notes != "" {
-			ui.Column().Style(s.Gap(8)).Children(func() {
-				property := func(label, v string) {
-					if v == "" {
-						return
-					}
-					ui.Row().Style(s.Gap(12), s.Align(s.Start)).Children(func() {
-						ui.Text(label).Style(muted, s.Width(96), s.BreakAll(true))
-						ui.Text(v).Style(s.FontSize(13.5), s.MinWidth(0), s.Grow(1), s.BreakAll(true))
-					})
-				}
-				for _, key := range slices.Sorted(maps.Keys(c.Attributes)) {
-					property(key, c.Attributes[key])
-				}
-				property("备注", c.Notes)
-			})
-		}
+		componentDetailsContent(c, e.page.openURL)
 
 		ui.Divider()
 
@@ -167,7 +121,7 @@ func (e *slotModal) details() {
 				ui.Text("数量").Style(s.FontSize(13))
 				ui.TextInput(e.quantity).OnSubmit(updateQty).Label("数量").Style(inputStyle)
 			})
-			ui.Button("更新数量").Style(s.Height(34)).Disabled(busy).OnClick(updateQty)
+			controlButton("更新数量", nil, accentBtn).Disabled(busy).OnClick(updateQty)
 		})
 		if len(c.SlotIDs) > 1 {
 			ui.Text(fmt.Sprintf("同时存放于 %d 个格子", len(c.SlotIDs))).Style(s.FontSize(12.5), s.TextColor(accent))
@@ -177,15 +131,15 @@ func (e *slotModal) details() {
 	e.notice()
 	ui.Divider()
 	ui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-		ui.Button("移动 / 互换").Style(s.Height(34)).Disabled(busy).OnClick(func() {
+		controlButton("移动 / 互换", swapGlyph, secondaryBtn).Disabled(busy).OnClick(func() {
 			slotCopy := e.slot
 			e.page.inspecting.Set(slotEntry{})
 			e.page.moving.Set(&slotCopy)
 		})
-		ui.Button("清空格子").Style(s.TextColor(s.Palette.Danger), s.Height(34)).Disabled(busy).OnClick(func() { clear.Set(true) })
+		controlButton("清空格子", trashGlyph, dangerBtn).Disabled(busy).OnClick(func() { clear.Set(true) })
 		ui.Spacer()
-		ui.Button("更换元器件").Style(s.Height(34)).Disabled(busy).OnClick(e.switchTo("replace"))
-		ui.PrimaryButton("编辑规格").Style(primary).Disabled(busy).OnClick(e.switchTo("edit"))
+		controlButton("更换元器件", replaceGlyph, secondaryBtn).Disabled(busy).OnClick(e.switchTo("replace"))
+		controlButton("编辑规格", editGlyph, primary).Disabled(busy).OnClick(e.switchTo("edit"))
 	})
 }
 
@@ -211,15 +165,15 @@ func (e *slotModal) edit() {
 			ui.Text(fmt.Sprintf("共用于 %d 个格子，保存将同步更新", len(c.SlotIDs))).Style(
 				s.TextColor(accent), s.FontSize(13), s.Grow(1), s.MinWidth(0),
 			)
-			ui.Button("改为更换本格").Style(s.Height(28), s.Padding(0, 10), s.NoShrink(true)).Disabled(e.page.job.busy).OnClick(e.switchTo("replace"))
+			actionButton("改为更换本格", replaceGlyph, secondaryBtn).Disabled(e.page.job.busy).OnClick(e.switchTo("replace"))
 		})
 	}
 	ui.ScrollView().Style(s.MinHeight(0), s.Grow(1), s.Gap(10), s.Padding(0, 6, 0, 0)).Children(func() { f.fields(save) })
 	e.notice()
 	ui.Divider()
 	ui.Row().Style(s.Gap(10), s.Justify(s.End), s.NoShrink(true)).Children(func() {
-		ui.Button("取消").Style(s.Height(34)).Disabled(e.page.job.busy).OnClick(e.cancelSubView())
-		ui.PrimaryButton("保存规格").Style(primary).Disabled(e.page.job.busy).OnClick(save)
+		controlButton("取消", nil, secondaryBtn).Disabled(e.page.job.busy).OnClick(e.cancelSubView())
+		controlButton("保存规格", nil, primary).Disabled(e.page.job.busy).OnClick(save)
 	})
 }
 
@@ -248,8 +202,8 @@ func (e *slotModal) create(previous *drawer.Component, replacing bool) {
 			}
 		})
 		ui.Row().Style(s.Justify(s.End), s.Gap(10)).Children(func() {
-			ui.Button("返回修改").Style(s.Height(34)).OnClick(func() { e.similar.Set(nil) })
-			ui.Button("仍然新建").Style(s.Height(34)).OnClick(func() { e.similar.Set(nil); create(true) })
+			controlButton("返回修改", nil, secondaryBtn).OnClick(func() { e.similar.Set(nil) })
+			controlButton("仍然新建", nil, accentBtn).OnClick(func() { e.similar.Set(nil); create(true) })
 		})
 	})
 
@@ -272,11 +226,11 @@ func (e *slotModal) create(previous *drawer.Component, replacing bool) {
 			e.continueToggle()
 			ui.Spacer()
 			if replacing {
-				ui.Button("取消").Style(s.Height(34)).Disabled(e.page.job.busy).OnClick(e.cancelSubView())
+				controlButton("取消", nil, secondaryBtn).Disabled(e.page.job.busy).OnClick(e.cancelSubView())
 			} else {
-				ui.Button("取消").Style(s.Height(34)).Disabled(e.page.job.busy).OnClick(func() { e.page.inspecting.Set(slotEntry{}) })
+				controlButton("取消", nil, secondaryBtn).Disabled(e.page.job.busy).OnClick(func() { e.page.inspecting.Set(slotEntry{}) })
 			}
-			ui.PrimaryButton("保存到格子").Style(primary).Disabled(e.page.job.busy).OnClick(save)
+			controlButton("保存到格子", nil, primary).Disabled(e.page.job.busy).OnClick(save)
 		})
 	})
 }
@@ -298,7 +252,7 @@ func (e *slotModal) reuse(replacing bool) {
 	ui.Dynamic(func() {
 		if err := results.Err(); err != nil {
 			ui.Text(err.Error()).Style(s.TextColor(s.Palette.Danger), s.FontSize(13))
-			ui.Button("重试检索").OnClick(func() { ui.Refresh(results) })
+			actionButton("重试检索", refreshGlyph, secondaryBtn).OnClick(func() { ui.Refresh(results) })
 			return
 		}
 		if ui.IsPending(func() { results.Get() }) {
@@ -321,9 +275,9 @@ func (e *slotModal) reuse(replacing bool) {
 		e.continueToggle()
 		ui.Spacer()
 		if replacing && e.canReturnDetails {
-			ui.Button("返回").Style(s.Height(34)).Disabled(e.page.job.busy).OnClick(e.switchTo("details"))
+			controlButton("返回", nil, secondaryBtn).Disabled(e.page.job.busy).OnClick(e.switchTo("details"))
 		} else {
-			ui.Button("取消").Style(s.Height(34)).Disabled(e.page.job.busy).OnClick(func() { e.page.inspecting.Set(slotEntry{}) })
+			controlButton("取消", nil, secondaryBtn).Disabled(e.page.job.busy).OnClick(func() { e.page.inspecting.Set(slotEntry{}) })
 		}
 	})
 }
@@ -343,7 +297,7 @@ func (e *slotModal) candidate(c drawer.Component) {
 			ui.Text(cmp.Or(summary, c.Model)).Style(subheading, s.FontSize(14), s.BreakAll(true))
 			ui.Text(text).Style(muted, s.FontSize(12.5), s.BreakAll(true))
 		})
-		ui.PrimaryButton("选用").Style(primary, s.Height(30), s.Padding(0, 12), s.NoShrink(true)).Disabled(e.page.job.busy).OnClick(func() {
+		actionButton("选用", nil, primary).Disabled(e.page.job.busy).OnClick(func() {
 			e.similar.Set(nil)
 			e.place(func(ctx context.Context, n *int) error { return e.page.service.Place(ctx, e.slot, c, n) })
 		})
