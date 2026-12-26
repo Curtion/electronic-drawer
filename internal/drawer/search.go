@@ -3,6 +3,7 @@ package drawer
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -19,7 +20,8 @@ const (
 
 type SearchQuery struct {
 	Keywords         string
-	CategoryID       int64
+	Dimension        string
+	Tags             []string
 	Packages         []string
 	Attributes       map[string][]string
 	InBoxOnly        bool
@@ -28,28 +30,43 @@ type SearchQuery struct {
 }
 
 type FilterOptions struct {
+	Tags       []Tag
 	Packages   []string
 	Attributes map[string][]string
 }
 
-const categoryScope = `($1::bigint=0 OR c.category_id=$1 OR c.category_id IN (SELECT id FROM categories WHERE parent_id=$1))`
+// PostgreSQL array containment ignores repeated selections. A missing tag
+// still constrains the search until the user clears that selection.
+func tagScope(args *params, names []string) string {
+	if len(names) == 0 {
+		return "true"
+	}
+	trimmed := make([]string, len(names))
+	for i, name := range names {
+		trimmed[i] = strings.TrimSpace(name)
+	}
+	return `ARRAY(SELECT lower(name) FROM unnest(` + args.bind(trimmed) + `::text[]) name)
+	    <@ ARRAY(SELECT lower(t.name) FROM component_tags ct JOIN tags t ON t.id=ct.tag_id WHERE ct.component_id=c.id)`
+}
 
-// Aggregate across the selected category and its children. Suggested presets
-// and removed attribute keys are not candidates for inventory filtering.
-func (s *Service) FilterOptions(ctx context.Context, categoryID int64) (FilterOptions, error) {
-	opts := FilterOptions{Attributes: map[string][]string{}}
+func (s *Service) FilterOptions(ctx context.Context, selected []string) (FilterOptions, error) {
+	tags, err := s.Tags(ctx)
+	if err != nil {
+		return FilterOptions{}, err
+	}
+	opts := FilterOptions{Tags: tags, Attributes: map[string][]string{}}
+	var args params
+	scope := tagScope(&args, selected)
 	rows, err := s.pool.Query(ctx, `
         WITH scope AS (
-            SELECT c.package,c.attributes,cat.attribute_schema FROM components c
-            JOIN categories cat ON cat.id=c.category_id WHERE `+categoryScope+`
+            SELECT c.package,c.attributes FROM components c WHERE `+scope+`
         ),
         choices AS (
             SELECT '' AS key, package AS value FROM scope
             UNION ALL
-            SELECT a->>'key',attributes->>(a->>'key') FROM scope, jsonb_array_elements(attribute_schema) a
-            WHERE a->>'key' IN (SELECT attr->>'key' FROM categories, jsonb_array_elements(attribute_schema) attr WHERE id=$1)
+            SELECT key,value FROM scope, jsonb_each_text(attributes)
         )
-        SELECT key,array_agg(DISTINCT value ORDER BY value) FROM choices WHERE value<>'' GROUP BY key`, categoryID)
+        SELECT key,array_agg(DISTINCT value ORDER BY value) FROM choices WHERE value<>'' GROUP BY key`, args...)
 	if err != nil {
 		return opts, err
 	}
@@ -79,6 +96,13 @@ type SearchResult struct {
 	Locations []Location
 }
 
+// Dimension is inferred from comparable matches before applying the range,
+// so an empty interval does not hide the controls needed to adjust it.
+type SearchResults struct {
+	Rows      []SearchResult
+	Dimension string
+}
+
 const locationsSQL = `(SELECT jsonb_agg(jsonb_build_object(
     'ID', s.id, 'BoxID', b.id, 'BoxName', b.name, 'Row', s.row_index,
     'Col', s.col_index, 'Quantity', s.quantity) ORDER BY b.id,s.row_index,s.col_index)
@@ -97,66 +121,128 @@ func keyword(args *params, word, hint string) string {
 	kind, si, parsed := value.Parse(word, hint)
 	kinds := []string{kind}
 	if !parsed && strings.ContainsAny(word, "uUµμnNpPm") {
-		_, si, parsed = value.Parse(word, "capacitance")
-		kinds = []string{"capacitance", "inductance"}
+		_, si, parsed = value.Parse(word, value.Capacitance)
+		kinds = []string{value.Capacitance, value.Inductance}
 	}
 	literal := args.bind(word)
 	term := "lower(" + literal + ")"
 	raw := "strpos(lower(c.primary_value_raw)," + term + ")>0"
 	if parsed {
-		// A child may interpret a bare marking differently from its parent.
 		// Keep the exact, case-sensitive spelling searchable (m and M differ).
 		raw = "c.primary_value_raw=" + literal +
 			" OR (c.primary_value_kind=ANY(" + args.bind(kinds) + ") AND c.primary_value_si=" + args.bind(si) + ")" +
 			" OR (c.primary_value_si IS NULL AND " + raw + ")"
 	}
 	return `(strpos(lower(concat_ws(' ',c.model,c.package,c.lcsc_code,c.notes)),` + term + `)>0
-        OR EXISTS (SELECT FROM jsonb_array_elements(cat.attribute_schema) a WHERE strpos(lower(c.attributes->>(a->>'key')),` + term + `)>0)
+        OR EXISTS (SELECT FROM component_tags ct JOIN tags t ON t.id=ct.tag_id
+            WHERE ct.component_id=c.id AND strpos(lower(t.name),` + term + `)>0)
+        OR EXISTS (SELECT FROM jsonb_each_text(c.attributes) WHERE strpos(lower(value),` + term + `)>0)
         OR ` + raw + ")"
 }
 
-func (s *Service) Search(ctx context.Context, q SearchQuery) (results []SearchResult, err error) {
+const ErrDimensionRequired = conflict("当前范围没有唯一的主值量纲，请选择量纲后再筛选或排序")
+
+func (s *Service) Search(ctx context.Context, q SearchQuery) (results SearchResults, err error) {
 	defer func() {
 		var validation conflict
 		if err != nil && !errors.As(err, &validation) {
 			err = errors.New("无法检索，请检查网络后刷新")
 		}
 	}()
-	args := params{q.CategoryID}
-	conditions := []string{categoryScope}
-	var hint string
-	if q.CategoryID != 0 {
-		err := s.pool.QueryRow(ctx, "SELECT coalesce(default_quantity_kind,'') FROM categories WHERE id=$1", q.CategoryID).Scan(&hint)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, conflict("分类已被删除，请刷新后重试")
+	if q.Dimension != "" && !value.ValidDimension(q.Dimension) {
+		return results, conflict("无效的主值量纲")
+	}
+	results.Dimension = q.Dimension
+	if q.Order != 0 && q.Order != Ascending && q.Order != Descending {
+		return results, conflict("无效的主值排序")
+	}
+
+	var args params
+	conditions := []string{tagScope(&args, q.Tags)}
+	if len(q.Packages) > 0 {
+		conditions = append(conditions, "c.package=ANY("+args.bind(q.Packages)+")")
+	}
+	for key, values := range q.Attributes {
+		if len(values) > 0 {
+			param := args.bind(key) + "::text"
+			conditions = append(conditions, "(c.attributes->>"+param+")=ANY("+args.bind(values)+")")
 		}
+	}
+	if q.InBoxOnly {
+		conditions = append(conditions, "EXISTS(SELECT FROM slots WHERE component_id=c.id)")
+	}
+
+	// Apply words with a clear meaning first, so both "4700 电阻" and
+	// "电阻 4700" can interpret the bare number as a resistance.
+	var markings []string
+	for _, word := range strings.Fields(q.Keywords) {
+		if q.Dimension == "" && value.NeedsHint(word) {
+			markings = append(markings, word)
+		} else {
+			conditions = append(conditions, keyword(&args, word, q.Dimension))
+		}
+	}
+	infer := func(scope []string, bindings params) (string, error) {
+		var kind string
+		err := s.pool.QueryRow(ctx, `SELECT CASE WHEN min(primary_value_kind)=max(primary_value_kind)
+			THEN min(primary_value_kind) ELSE '' END FROM components c WHERE `+
+			strings.Join(scope, " AND "), bindings...).Scan(&kind)
+		return kind, err
+	}
+	if len(markings) > 0 {
+		base, err := infer(conditions, args)
 		if err != nil {
-			return nil, err
+			return results, err
+		}
+		// In mixed stock, a numeric package like 0603 can still identify
+		// the dimension of 4700. Use the other words in either order.
+		baseScope, baseArgs := slices.Clip(conditions), slices.Clip(args)
+		for i, word := range markings {
+			hint := base
+			if hint == "" && len(markings) > 1 {
+				scope, bindings := baseScope, baseArgs
+				for j, other := range markings {
+					if i != j {
+						scope = append(scope, keyword(&bindings, other, ""))
+					}
+				}
+				hint, err = infer(scope, bindings)
+				if err != nil {
+					return results, err
+				}
+			}
+			conditions = append(conditions, keyword(&args, word, hint))
 		}
 	}
 	order := "c.id DESC"
 	q.Minimum, q.Maximum = strings.TrimSpace(q.Minimum), strings.TrimSpace(q.Maximum)
 	if q.Minimum != "" || q.Maximum != "" || q.Order != 0 {
-		if hint == "" {
-			return nil, conflict("请先选择具有主值量纲的分类")
+		if q.Dimension == "" {
+			results.Dimension, err = infer(conditions, args)
+			if err != nil {
+				return results, err
+			}
 		}
-		comparable := "c.primary_value_kind=" + args.bind(hint)
+		if results.Dimension == "" {
+			return results, ErrDimensionRequired
+		}
+		comparable := "c.primary_value_kind=" + args.bind(results.Dimension)
 		if q.Minimum != "" || q.Maximum != "" {
 			conditions = append(conditions, comparable)
-			lowKind, low, okLow := value.Parse(q.Minimum, hint)
-			highKind, high, okHigh := value.Parse(q.Maximum, hint)
+			lowKind, low, okLow := value.Parse(q.Minimum, results.Dimension)
+			highKind, high, okHigh := value.Parse(q.Maximum, results.Dimension)
 			if q.Minimum != "" {
-				if !okLow || lowKind != hint {
-					return nil, conflict("主值下限无效，请检查数值和单位")
+				if !okLow || lowKind != results.Dimension {
+					return results, conflict("主值下限无效，请检查数值和单位")
 				}
 				conditions = append(conditions, "c.primary_value_si>="+args.bind(low))
 			}
 			if q.Maximum != "" {
-				if !okHigh || highKind != hint {
-					return nil, conflict("主值上限无效，请检查数值和单位")
+				if !okHigh || highKind != results.Dimension {
+					return results, conflict("主值上限无效，请检查数值和单位")
 				}
 				if okLow && low > high {
-					return nil, conflict("主值下限不能大于上限")
+					return results, conflict("主值下限不能大于上限")
 				}
 				conditions = append(conditions, "c.primary_value_si<="+args.bind(high))
 			}
@@ -169,31 +255,30 @@ func (s *Service) Search(ctx context.Context, q SearchQuery) (results []SearchRe
 			order = "CASE WHEN " + comparable + " THEN c.primary_value_si END " + direction + " NULLS LAST, " + order
 		}
 	}
-	if len(q.Packages) > 0 {
-		conditions = append(conditions, "c.package=ANY("+args.bind(q.Packages)+")")
-	}
-	for key, values := range q.Attributes {
-		if len(values) > 0 {
-			param := args.bind(key) + "::text"
-			conditions = append(conditions, param+" IN (SELECT a->>'key' FROM jsonb_array_elements(cat.attribute_schema) a)",
-				"(c.attributes->>"+param+")=ANY("+args.bind(values)+")")
-		}
-	}
-	if q.InBoxOnly {
-		conditions = append(conditions, "EXISTS(SELECT FROM slots WHERE component_id=c.id)")
-	}
-	for _, word := range strings.Fields(q.Keywords) {
-		conditions = append(conditions, keyword(&args, word, hint))
-	}
 	rows, err := s.pool.Query(ctx, `SELECT `+componentJSON+`,`+locationsSQL+`
-        FROM components c JOIN categories cat ON cat.id=c.category_id WHERE `+strings.Join(conditions, " AND ")+`
+        FROM components c WHERE `+strings.Join(conditions, " AND ")+`
         ORDER BY `+order, args...)
 	if err != nil {
-		return nil, err
+		return results, err
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (SearchResult, error) {
+	results.Rows, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (SearchResult, error) {
 		var result SearchResult
 		err := row.Scan(&result.Component, &result.Locations)
 		return result, err
 	})
+	// When no interval or sorting was requested, use the rows already
+	// fetched and avoid a second round trip on every background refresh.
+	if results.Dimension == "" {
+		for _, row := range results.Rows {
+			if row.PrimaryValueKind == "" {
+				continue
+			}
+			if results.Dimension != "" && results.Dimension != row.PrimaryValueKind {
+				results.Dimension = ""
+				break
+			}
+			results.Dimension = row.PrimaryValueKind
+		}
+	}
+	return results, err
 }

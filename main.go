@@ -7,6 +7,7 @@ import (
 
 	"github.com/Curtion/electronic-drawer/internal/config"
 	"github.com/Curtion/electronic-drawer/internal/drawer"
+	"github.com/Curtion/electronic-drawer/internal/localapi"
 	"github.com/egoist/mygo"
 	_ "github.com/egoist/mygo/locales/zh-Hans"
 	s "github.com/egoist/mygo/style"
@@ -15,12 +16,17 @@ import (
 
 type app struct {
 	store      config.Store
+	api        localapi.Server
+	changes    *ui.Signal[int]
+	httpPort   uint16
+	httpError  string
 	saved      config.Connection
 	service    *drawer.Service
 	page       *ui.Signal[string]
 	message    *ui.Signal[string]
 	connection *task
 	openURL    func(string)
+	copyText   func(string, func(error))
 	target     boxTarget
 }
 
@@ -35,35 +41,46 @@ func newApp(dir string) *app {
 		first = ""
 	}
 	return &app{
-		store: store, saved: saved, page: ui.NewSignal(first), message: ui.NewSignal(message),
-		openURL: func(url string) { ui.Current().OpenURL(url) },
+		httpPort: config.DefaultHTTPPort, store: store, saved: saved, page: ui.NewSignal(first), message: ui.NewSignal(message),
+		openURL:  func(url string) { ui.Current().OpenURL(url) },
+		copyText: func(text string, done func(error)) { ui.Current().WriteClipboardThen(text, done) },
 	}
 }
 
 func (a *app) view() {
 	a.connection = newTask()
-	ui.OnCleanup(func() {
-		if a.service != nil {
-			a.service.Close()
-		}
-	})
+	a.changes = ui.NewSignal(0)
+	window := ui.Current()
+	a.api.OnWrite = func() {
+		window.Post(func() { a.changes.Set(a.changes.Peek() + 1) })
+	}
+	port, err := a.store.LoadHTTPPort(a.httpPort)
+	a.httpPort = port
+	if err != nil {
+		a.httpError = "无法读取 HTTP 端口配置，请重新保存端口"
+	} else if err := a.api.Listen(port, nil); err != nil {
+		a.httpError = err.Error()
+	} else {
+		a.httpPort = a.api.Port()
+	}
+	ui.OnCleanup(a.api.Close)
 	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(canvas), s.Align(s.Stretch)).Children(func() {
 		ui.DynamicOn(a.page.Get, func(page string) {
-			if a.service != nil {
-				a.sidebar(page)
-			}
+			a.sidebar(page)
 			ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 				switch page {
 				case "":
 					ui.Spacer()
 					ui.Text("正在连接数据库…").Style(muted, s.TextAlign(s.Center))
 					ui.Spacer()
+				case "AI 接入":
+					a.aiAccess()
 				case "数据库设置":
 					a.settings()
 				case "元件盒":
 					a.boxes()
-				case "分类管理":
-					a.categories()
+				case "标签管理":
+					a.tags()
 				case "元器件库":
 					a.library()
 				case "检索与筛选":
@@ -102,9 +119,7 @@ func (a *app) open(c config.Connection, save bool) {
 			if !closeIfAbandoned() {
 				return
 			}
-			if a.service != nil {
-				go a.service.Close()
-			}
+			a.api.SetService(service)
 			a.service, a.saved = service, c
 			a.page.Set("检索与筛选")
 		}, nil

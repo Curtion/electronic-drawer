@@ -36,10 +36,27 @@ func autoRefresh(ready func() bool, refresh func()) {
 	})
 }
 
+// Keep the most recent notification pending while the page is busy or editing.
+func (a *app) onHTTPWrite(ready func() bool, refresh func()) {
+	hidden := ui.Current().WindowHidden()
+	seen := a.changes.Peek()
+	ui.Watch(func() int {
+		if hidden.Get() || ready != nil && !ready() {
+			return seen
+		}
+		return a.changes.Get()
+	}, func(version, _ int) {
+		if version != seen {
+			seen = version
+			refresh()
+		}
+	})
+}
+
 // Async resolves on every refresh. Only rebuild the dependent UI when
 // the content changed, so scrolling and keyboard focus survive a poll.
-func liveData[T any](source *ui.Async[T]) *ui.Memo[T] {
-	autoRefresh(nil, func() {
+func liveData[T any](source *ui.Async[T], ready func() bool) *ui.Memo[T] {
+	autoRefresh(ready, func() {
 		if source.Err() == nil && !ui.IsPending(func() { source.Get() }) {
 			ui.RefreshCoalesced(source)
 		}

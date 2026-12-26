@@ -13,26 +13,34 @@ import (
 )
 
 type Component struct {
-	ID               int64
-	CategoryID       int64 `json:"category_id"`
-	Package          string
-	Model            string
-	LCSCCode         string `json:"lcsc_code"`
-	Notes            string
-	PrimaryValueRaw  string   `json:"primary_value_raw"`
-	PrimaryValueKind string   `json:"primary_value_kind"`
-	PrimaryValueSI   *float64 `json:"primary_value_si"`
-	Attributes       map[string]string
-	SlotIDs          []int64   `json:"slot_ids"`
-	UpdatedAt        time.Time `json:"updated_at"`
+	ID               int64             `json:"id"`
+	Tags             []string          `json:"tags"`
+	Package          string            `json:"package"`
+	Model            string            `json:"model"`
+	LCSCCode         string            `json:"lcsc_code"`
+	Notes            string            `json:"notes"`
+	PrimaryValueRaw  string            `json:"primary_value_raw"`
+	PrimaryValueKind string            `json:"primary_value_kind"`
+	PrimaryValueSI   *float64          `json:"primary_value_si"`
+	Attributes       map[string]string `json:"attributes"`
+	SlotIDs          []int64           `json:"slot_ids"`
+	UpdatedAt        time.Time         `json:"updated_at"`
 }
 
 type conflict string
 
 func (e conflict) Error() string { return string(e) }
 
+// IsConflict identifies business-rule errors that can be shown to callers.
+func IsConflict(err error) bool {
+	_, ok := err.(conflict)
+	return ok
+}
+
 const slotIDsSQL = `ARRAY(SELECT id FROM slots WHERE component_id=c.id ORDER BY id)`
-const componentJSON = `to_jsonb(c) || jsonb_build_object('slot_ids',` + slotIDsSQL + `)`
+const componentJSON = `to_jsonb(c) || jsonb_build_object('slot_ids',` + slotIDsSQL + `, 'tags',
+	ARRAY(SELECT t.name FROM component_tags ct JOIN tags t ON t.id=ct.tag_id
+		WHERE ct.component_id=c.id ORDER BY t.id))`
 
 func (s *Service) Components(ctx context.Context) ([]Component, error) {
 	rows, err := s.pool.Query(ctx, `SELECT `+componentJSON+` FROM components c ORDER BY id DESC`)
@@ -54,11 +62,18 @@ func (s *Service) inventoryTx(ctx context.Context, change func(pgx.Tx) error) er
 	})
 }
 
+func validateQuantity(quantity *int) error {
+	if quantity != nil && (*quantity < 0 || *quantity > math.MaxInt32) {
+		return conflict("数量须为非负整数或留空")
+	}
+	return nil
+}
+
 // Compare the state the user saw with the row being changed. A stale
 // request must also roll back any newly created component.
 func setSlot(ctx context.Context, tx pgx.Tx, slot Slot, id int64, quantity *int) error {
-	if quantity != nil && (*quantity < 0 || *quantity > math.MaxInt32) {
-		return conflict("数量须为非负整数或留空")
+	if err := validateQuantity(quantity); err != nil {
+		return err
 	}
 	var previous int64
 	var updatedAt time.Time
@@ -77,55 +92,89 @@ func setSlot(ctx context.Context, tx pgx.Tx, slot Slot, id int64, quantity *int)
 	return err
 }
 
-func (c *Component) prepare(ctx context.Context, tx pgx.Tx) error {
+// PostgreSQL text and JSONB cannot store a zero byte.
+func validateText(fields ...string) error {
+	for _, text := range fields {
+		if strings.IndexByte(text, 0) >= 0 {
+			return conflict("文本不能包含空字符（U+0000）")
+		}
+	}
+	return nil
+}
+
+func (c *Component) AddAttribute(key, val string) error {
+	if err := validateText(key, val); err != nil {
+		return err
+	}
+	key, val = strings.TrimSpace(key), strings.TrimSpace(val)
+	if val == "" {
+		return nil
+	}
+	if key == "" {
+		return conflict("请为扩展参数填写参数名")
+	}
+	if _, exists := c.Attributes[key]; exists {
+		return conflict("扩展参数名重复：" + key)
+	}
+	if c.Attributes == nil {
+		c.Attributes = make(map[string]string)
+	}
+	c.Attributes[key] = val
+	return nil
+}
+
+func (c *Component) prepare() error {
+	if err := validateText(c.Package, c.Model, c.LCSCCode, c.PrimaryValueRaw, c.Notes); err != nil {
+		return err
+	}
 	c.Package = strings.TrimSpace(c.Package)
 	c.Model = strings.TrimSpace(c.Model)
 	c.LCSCCode = strings.ToUpper(strings.TrimSpace(c.LCSCCode))
 	c.PrimaryValueRaw = strings.TrimSpace(c.PrimaryValueRaw)
-	if c.CategoryID == 0 {
-		return conflict("请选择分类")
-	}
 	if c.Model == "" && c.PrimaryValueRaw == "" {
-		return conflict("请填写型号或主值")
+		return conflict("请填写型号 / 名称或主值")
 	}
-	attrs := make(map[string]string)
-	for k, v := range c.Attributes {
-		if v = strings.TrimSpace(v); v != "" {
-			attrs[k] = v
+	c.Tags = slices.Clone(c.Tags)
+	for i, name := range c.Tags {
+		trimmed, err := tagName(name)
+		if err != nil {
+			return err
+		}
+		c.Tags[i] = trimmed
+	}
+	attrs := c.Attributes
+	c.Attributes = make(map[string]string, len(attrs))
+	for key, val := range attrs {
+		if err := c.AddAttribute(key, val); err != nil {
+			return err
 		}
 	}
-	c.Attributes = attrs
-	var hint string
-	err := tx.QueryRow(ctx, "SELECT coalesce(default_quantity_kind,'') FROM categories WHERE id=$1 FOR SHARE", c.CategoryID).Scan(&hint)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return conflict("分类已被删除，请刷新后重试")
-	}
-	if err != nil {
-		return err
-	}
-	c.normalize(hint)
-	return nil
-}
-
-func (c *Component) normalize(hint string) {
 	c.PrimaryValueKind, c.PrimaryValueSI = "", nil
-	if kind, si, ok := value.Parse(c.PrimaryValueRaw, hint); ok {
+	if kind, si, ok := value.Parse(c.PrimaryValueRaw, ""); ok {
 		c.PrimaryValueKind, c.PrimaryValueSI = kind, &si
 	}
+	return nil
 }
 
 type SimilarComponents struct{ Matches []Component }
 
 func (*SimilarComponents) Error() string { return "已有相似元器件" }
 
-func (c Component) checkSimilar(ctx context.Context, tx pgx.Tx) error {
-	rows, err := tx.Query(ctx, `
-    SELECT `+componentJSON+` FROM components c
-    WHERE (lcsc_code = nullif($1,'')) OR (category_id=$2 AND package=$3 AND (
-        model = nullif($4,'') OR
-        (primary_value_kind=$5 AND primary_value_si=$6) OR
-        (primary_value_si IS NULL AND $6 IS NULL AND primary_value_raw=nullif($7,''))
-    )) ORDER BY id`, c.LCSCCode, c.CategoryID, c.Package, c.Model, c.PrimaryValueKind, c.PrimaryValueSI, c.PrimaryValueRaw)
+func (c Component) checkSimilar(ctx context.Context, tx pgx.Tx, drafts []Component) error {
+	const similar = `WHERE (lcsc_code = nullif($1,'')) OR (package=$2 AND (
+        model = nullif($3,'') OR
+        (primary_value_kind=$4 AND primary_value_si=$5) OR
+        (primary_value_si IS NULL AND $5 IS NULL AND primary_value_raw=nullif($6,''))
+    ))`
+	query := `(SELECT ` + componentJSON + ` FROM components c ` + similar + ` ORDER BY id)`
+	args := []any{c.LCSCCode, c.Package, c.Model, c.PrimaryValueKind, c.PrimaryValueSI, c.PrimaryValueRaw}
+	if len(drafts) != 0 {
+		// Match prior items with the same predicate, without inserting temporary rows.
+		query += ` UNION ALL SELECT draft FROM jsonb_array_elements($7::jsonb) AS d(draft)
+			CROSS JOIN LATERAL jsonb_populate_record(NULL::components,draft) ` + similar
+		args = append(args, drafts)
+	}
+	rows, err := tx.Query(ctx, query, args...)
 	if err != nil {
 		return err
 	}
@@ -136,22 +185,47 @@ func (c Component) checkSimilar(ctx context.Context, tx pgx.Tx) error {
 	return err
 }
 
+func insertComponent(ctx context.Context, tx pgx.Tx, c Component) (int64, error) {
+	var id int64
+	err := tx.QueryRow(ctx, `
+            INSERT INTO components(package, model, lcsc_code, notes,
+                primary_value_raw, primary_value_kind, primary_value_si, attributes)
+            VALUES ($1,$2,nullif($3,''),$4,$5,nullif($6,''),$7,$8) RETURNING id`,
+		c.Package, c.Model, c.LCSCCode, c.Notes, c.PrimaryValueRaw, c.PrimaryValueKind, c.PrimaryValueSI, c.Attributes).Scan(&id)
+	if err != nil {
+		return 0, err
+	}
+	if err := addComponentTags(ctx, tx, id, c.Tags); err != nil {
+		return 0, err
+	}
+	return id, nil
+}
+
+func createComponent(ctx context.Context, tx pgx.Tx, c Component, force bool) (int64, error) {
+	if err := c.prepare(); err != nil {
+		return 0, err
+	}
+	if !force {
+		if err := c.checkSimilar(ctx, tx, nil); err != nil {
+			return 0, err
+		}
+	}
+	return insertComponent(ctx, tx, c)
+}
+
+func (s *Service) CreateComponent(ctx context.Context, c Component, force bool) (int64, error) {
+	var id int64
+	err := s.inventoryTx(ctx, func(tx pgx.Tx) error {
+		var err error
+		id, err = createComponent(ctx, tx, c, force)
+		return err
+	})
+	return id, inventoryError(err)
+}
+
 func (s *Service) CreateAndPlace(ctx context.Context, slot Slot, c Component, quantity *int, force bool) error {
 	err := s.inventoryTx(ctx, func(tx pgx.Tx) error {
-		if err := c.prepare(ctx, tx); err != nil {
-			return err
-		}
-		if !force {
-			if err := c.checkSimilar(ctx, tx); err != nil {
-				return err
-			}
-		}
-		var id int64
-		err := tx.QueryRow(ctx, `
-            INSERT INTO components(category_id, package, model, lcsc_code, notes,
-                primary_value_raw, primary_value_kind, primary_value_si, attributes)
-            VALUES ($1,$2,$3,nullif($4,''),$5,$6,nullif($7,''),$8,$9) RETURNING id`,
-			c.CategoryID, c.Package, c.Model, c.LCSCCode, c.Notes, c.PrimaryValueRaw, c.PrimaryValueKind, c.PrimaryValueSI, c.Attributes).Scan(&id)
+		id, err := createComponent(ctx, tx, c, force)
 		if err != nil {
 			return err
 		}
@@ -184,6 +258,12 @@ func (s *Service) ClearSlot(ctx context.Context, slot Slot) error {
 // MoveOrSwap expects the two slots shown to the user. An occupied destination
 // means the caller has confirmed the swap. Either stale slot cancels both writes.
 func (s *Service) MoveOrSwap(ctx context.Context, from, to Slot) error {
+	return inventoryError(s.inventoryTx(ctx, func(tx pgx.Tx) error {
+		return moveOrSwap(ctx, tx, from, to, true)
+	}))
+}
+
+func moveOrSwap(ctx context.Context, tx pgx.Tx, from, to Slot, allowSwap bool) error {
 	if from.ID == to.ID {
 		return conflict("目标是同一格子，无需操作")
 	}
@@ -192,31 +272,91 @@ func (s *Service) MoveOrSwap(ctx context.Context, from, to Slot) error {
 	}
 	var replacement int64
 	if to.Component != nil {
+		if !allowSwap {
+			return &SlotConflicts{Conflicts: []SlotConflict{{Coord: to.Coordinate(), Reason: "目标格子已占用，互换须显式确认", Component: to.Component, Quantity: to.Quantity}}}
+		}
 		replacement = to.Component.ID
 	}
+	if err := setSlot(ctx, tx, from, replacement, to.Quantity); err != nil {
+		return err
+	}
+	return setSlot(ctx, tx, to, from.Component.ID, from.Quantity)
+}
+
+type ComponentPatch struct {
+	Model           *string           `json:"model"`
+	Package         *string           `json:"package"`
+	LCSCCode        *string           `json:"lcsc_code"`
+	PrimaryValueRaw *string           `json:"primary_value_raw"`
+	Tags            []string          `json:"tags"`
+	Attributes      map[string]string `json:"attributes"`
+	Notes           *string           `json:"notes"`
+}
+
+func (p ComponentPatch) Apply(c Component) Component {
+	if p.Model != nil {
+		c.Model = *p.Model
+	}
+	if p.Package != nil {
+		c.Package = *p.Package
+	}
+	if p.LCSCCode != nil {
+		c.LCSCCode = *p.LCSCCode
+	}
+	if p.PrimaryValueRaw != nil {
+		c.PrimaryValueRaw = *p.PrimaryValueRaw
+	}
+	if p.Tags != nil {
+		c.Tags = p.Tags
+	}
+	if p.Attributes != nil {
+		c.Attributes = p.Attributes
+	}
+	if p.Notes != nil {
+		c.Notes = *p.Notes
+	}
+	return c
+}
+
+func (s *Service) PatchComponent(ctx context.Context, id int64, p ComponentPatch) error {
 	return inventoryError(s.inventoryTx(ctx, func(tx pgx.Tx) error {
-		if err := setSlot(ctx, tx, from, replacement, to.Quantity); err != nil {
+		var c Component
+		err := tx.QueryRow(ctx, `SELECT `+componentJSON+` FROM components c WHERE id=$1`, id).Scan(&c)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return conflict("元器件不存在")
+		}
+		if err != nil {
 			return err
 		}
-		return setSlot(ctx, tx, to, from.Component.ID, from.Quantity)
+		return updateComponent(ctx, tx, p.Apply(c))
 	}))
 }
 
 func (s *Service) UpdateComponent(ctx context.Context, c Component) error {
 	return inventoryError(s.inventoryTx(ctx, func(tx pgx.Tx) error {
-		if err := c.prepare(ctx, tx); err != nil {
-			return err
-		}
-		tag, err := tx.Exec(ctx, `
-       UPDATE components c SET category_id=$1, package=$2, model=$3, lcsc_code=nullif($4,''), notes=$5,
-         primary_value_raw=$6, primary_value_kind=nullif($7,''), primary_value_si=$8, attributes=$9, updated_at=now()
-       WHERE id=$10 AND updated_at=$11 AND `+slotIDsSQL+`=$12`,
-			c.CategoryID, c.Package, c.Model, c.LCSCCode, c.Notes, c.PrimaryValueRaw, c.PrimaryValueKind, c.PrimaryValueSI, c.Attributes, c.ID, c.UpdatedAt, c.SlotIDs)
-		if err == nil && tag.RowsAffected() != 1 {
-			return conflict("元器件或存放位置已更改，请刷新后重试")
-		}
-		return err
+		return updateComponent(ctx, tx, c)
 	}))
+}
+
+func updateComponent(ctx context.Context, tx pgx.Tx, c Component) error {
+	if err := c.prepare(); err != nil {
+		return err
+	}
+	tag, err := tx.Exec(ctx, `
+       UPDATE components c SET package=$1, model=$2, lcsc_code=nullif($3,''), notes=$4,
+         primary_value_raw=$5, primary_value_kind=nullif($6,''), primary_value_si=$7, attributes=$8, updated_at=now()
+       WHERE id=$9 AND updated_at=$10 AND `+slotIDsSQL+`=$11`,
+		c.Package, c.Model, c.LCSCCode, c.Notes, c.PrimaryValueRaw, c.PrimaryValueKind, c.PrimaryValueSI, c.Attributes, c.ID, c.UpdatedAt, c.SlotIDs)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return conflict("元器件或存放位置已更改，请刷新后重试")
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM component_tags WHERE component_id=$1", c.ID); err != nil {
+		return err
+	}
+	return addComponentTags(ctx, tx, c.ID, c.Tags)
 }
 
 // ConfirmDeleteComponent accepts the result shown in the confirmation dialog.
@@ -247,7 +387,8 @@ func (s *Service) ConfirmDeleteComponent(ctx context.Context, shown SearchResult
 func inventoryError(err error) error {
 	var validation conflict
 	var similar *SimilarComponents
-	if err != nil && !errors.As(err, &validation) && !errors.As(err, &similar) {
+	var slots *SlotConflicts
+	if err != nil && !errors.As(err, &validation) && !errors.As(err, &similar) && !errors.As(err, &slots) {
 		return errors.New("保存失败，请检查网络后重试")
 	}
 	return err

@@ -57,9 +57,6 @@ func (a *app) settings() {
 	}
 
 	ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(20)).Children(func() {
-		if a.service == nil {
-			brand()
-		}
 		ui.Column().Style(panel, s.Width(548), s.Padding(28), s.Gap(18)).Children(func() {
 			ui.Column().Style(s.Gap(6)).Children(func() {
 				ui.Text("数据库连接设置").Style(heading)

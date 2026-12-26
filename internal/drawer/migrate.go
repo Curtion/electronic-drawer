@@ -19,11 +19,12 @@ func migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	}
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		// Serialize first launch on two devices before even the version table exists.
-		// Bootstrap the original layout. Migration 004 adds the identity key.
 		_, err := tx.Exec(ctx, `
    SELECT pg_advisory_xact_lock(hashtext('electronic-drawer'),hashtext(current_schema()));
    CREATE TABLE IF NOT EXISTS schema_migrations (
-    version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now()
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    version text NOT NULL UNIQUE,
+    applied_at timestamptz NOT NULL DEFAULT now()
    )`)
 		if err != nil {
 			return err

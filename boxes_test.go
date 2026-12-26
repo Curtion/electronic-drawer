@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -24,20 +25,48 @@ func TestDeleteConfirmationExpiresWhenAnotherDeviceRenamesOrResizesTheBox(t *tes
 	s.expect("已改名", "已占  4 / 8")
 }
 
+func TestLongComponentPreviewKeepsTheSelectedCoordinateOnOneLine(t *testing.T) {
+	s, db, first := searchScreen(t)
+	ctx := t.Context()
+	if _, err := db.SaveBox(ctx, drawer.Box{ID: first.BoxID, Name: "常用", Rows: 6, Cols: 8}); err != nil {
+		t.Fatal(err)
+	}
+	slots, err := db.Slots(ctx, first.BoxID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := *slots[0].Component
+	for i := 1; i <= 12; i++ {
+		c.Attributes[fmt.Sprintf("规格%02d", i)] = fmt.Sprintf("%dW", i)
+	}
+	if err := db.UpdateComponent(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	s.click("元件盒")
+	s.expect("格子 F8")
+	s.click("格子 A1")
+	s.expect("已选格子 A1")
+	s.Frame()
+	label, ok := s.AccessByRole(ui.RoleText, "已选格子 A1")
+	if !ok || label.Offscreen || label.UnclippedBounds.H > 28 {
+		t.Fatalf("坐标应完整显示在预览行内，实际为 %+v", label.UnclippedBounds)
+	}
+}
+
 func TestBoxRefreshKeepsAnUnsubmittedDraftAndCatchesUpAfterClosing(t *testing.T) {
 	s, db, first := searchScreen(t)
 	s.click("元件盒")
 	s.expect("格子 A1")
 	s.click("格子 A1")
 	s.click("编辑元器件")
-	s.fill("型号", "未保存的草稿")
+	s.fill("型号 / 名称", "未保存的草稿")
 	s.SetWindowActive(false)
 	if _, err := db.SaveBox(t.Context(), drawer.Box{ID: first.BoxID, Name: "常用", Rows: 1, Cols: 5}); err != nil {
 		t.Fatal(err)
 	}
 	s.SetWindowActive(true)
 	s.Advance(5 * time.Second)
-	if !s.Focused("型号") || !s.HasText("未保存的草稿") {
+	if !s.Focused("型号 / 名称") || !s.HasText("未保存的草稿") {
 		t.Fatal("刷新丢失了型号草稿或焦点")
 	}
 	s.click("取消")

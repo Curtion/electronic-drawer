@@ -34,6 +34,7 @@ type screen struct {
 func launch(t *testing.T, dir string) screen {
 	t.Helper()
 	a := newApp(dir)
+	a.httpPort = 0
 	tt := ui.NewTester(a.view, 1280, 800)
 	t.Cleanup(tt.Close)
 	return screen{tt, t}
@@ -323,13 +324,16 @@ func TestSavingConnectionOpensWorkspaceAndRestartsWithoutPrompt(t *testing.T) {
 		s.click("测试连接")
 		s.expect("连接成功")
 		s.click("保存并连接")
-		s.expect("检索与筛选", "元件盒", "元器件库", "分类管理", "数据库设置", "已连接")
-		s.click("分类管理")
-		s.expect("贴片电阻", "贴片陶瓷电容")
+		s.expect("检索与筛选", "元件盒", "元器件库", "标签管理", "数据库设置", "已连接")
+		if s.HasText("分类管理") || s.HasText("大类") || s.HasText("子类") {
+			t.Fatal("导航栏和检索页不应保留旧分类入口")
+		}
+		s.click("标签管理")
+		s.expect("重命名 电阻", "重命名 磁珠")
 	})
 	t.Run("重启", func(t *testing.T) {
 		s := launch(t, dir)
-		s.expect("检索与筛选", "元件盒", "元器件库", "分类管理", "数据库设置", "已连接")
+		s.expect("检索与筛选", "元件盒", "元器件库", "标签管理", "数据库设置", "已连接")
 		if s.HasText("数据库连接设置") {
 			t.Fatal("保存后仍要求配置数据库")
 		}
@@ -412,8 +416,8 @@ func TestReconnectChecksChangedDetailsBeforeReplacingWorkingConnection(t *testin
 	s.expect("连接成功")
 	s.click("保存并连接")
 	s.leave("数据库连接设置")
-	s.click("分类管理")
-	s.expect("贴片电阻")
+	s.click("标签管理")
+	s.expect("重命名 电阻")
 }
 
 func (s screen) leave(text string) {

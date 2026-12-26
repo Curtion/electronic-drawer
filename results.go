@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"net/url"
-	"strings"
 
 	"github.com/Curtion/electronic-drawer/internal/drawer"
 	s "github.com/egoist/mygo/style"
@@ -16,7 +15,7 @@ func lcscLink(code string, openURL func(string)) {
 	})
 }
 
-func (a *app) resultCard(row drawer.SearchResult, category drawer.Category, actions func()) {
+func (a *app) resultCard(row drawer.SearchResult, actions func()) {
 	ui.Column().Style(panel, s.Padding(14, 16), s.Gap(10)).Children(func() {
 		ui.Row().Style(s.Gap(10)).Children(func() {
 			if row.PrimaryValueRaw != "" {
@@ -36,16 +35,9 @@ func (a *app) resultCard(row drawer.SearchResult, category drawer.Category, acti
 				actions()
 			}
 		})
-		detail := []string{category.Name}
-		for _, attr := range category.Attributes {
-			if v := row.Attributes[attr.Key]; v != "" {
-				detail = append(detail, attr.Label+" "+v)
-			}
+		if details := componentDetails(row.Component); details != "" {
+			ui.Text(details).Style(muted, s.BreakAll(true))
 		}
-		if row.Notes != "" {
-			detail = append(detail, row.Notes)
-		}
-		ui.Text(strings.Join(detail, "  ·  ")).Style(muted, s.BreakAll(true))
 		ui.Row().Style(s.Wrap(true), s.Gap(8)).Children(func() {
 			if len(row.Locations) == 0 {
 				ui.Text("0 格在盒").Style(muted, s.Background(canvas), s.Radius(6), s.Padding(6, 10))

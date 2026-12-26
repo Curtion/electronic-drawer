@@ -90,7 +90,9 @@ func (a *app) boxes() {
 	})
 	ui.DialogFor(p.edit, p.editor)
 	background := newTask()
-	autoRefresh(p.canRefresh, func() { p.refresh(background) })
+	refresh := func() { p.refresh(background) }
+	autoRefresh(p.canRefresh, refresh)
+	a.onHTTPWrite(func() bool { return p.canRefresh() && !p.job.busy.Get() && !background.busy.Get() }, refresh)
 	p.target = a.target
 	a.target = boxTarget{}
 	ui.Current().Post(func() { p.load(p.target.boxID, p.target.slotID) })
@@ -283,6 +285,14 @@ func (p *boxPage) editor(b *drawer.Box, panel ui.Element) {
 	})
 }
 
+func componentPreview(c drawer.Component) string {
+	summary := componentSummary(c)
+	if details := componentDetails(c); details != "" {
+		return summary + "  ·  " + details
+	}
+	return summary
+}
+
 func (p *boxPage) grid(v *boxView) {
 	b := v.current
 	message := fmt.Sprintf("将删除「%s」及其中的 %d 个格子。此操作无法撤销。", b.Name, b.Rows*b.Cols)
@@ -319,9 +329,9 @@ func (p *boxPage) grid(v *boxView) {
 					ui.Text("点击空格子录入元器件，点击已占格子查看详情").Style(muted)
 					return
 				}
-				ui.Text("已选格子 "+slot.Coordinate()).Style(subheading, s.TextColor(accent))
+				ui.Text("已选格子 "+slot.Coordinate()).Style(subheading, s.TextColor(accent), s.SingleLine(true), s.NoShrink(true))
 				if c := slot.Component; c != nil {
-					ui.Text(componentSummary(*c)).Style(muted, s.SingleLine(true), s.MinWidth(0))
+					ui.Text(componentPreview(*c)).Style(muted, s.SingleLine(true), s.MinWidth(0)).TooltipTruncated()
 				} else {
 					ui.Text("空格子").Style(muted)
 				}
@@ -381,6 +391,9 @@ func (p *boxPage) cell(slot *drawer.Slot, prefix string, choose func(*drawer.Slo
 		s.Hover(s.Background(tint), s.BorderColor(accent), s.TextColor(accent)),
 		s.Checked(s.Background(s.Hex("#00736a")), s.TextColor(s.Hex("#ffffff")), s.BorderColor(accent), s.FontWeight(s.Bold)),
 	)
+	if slot.Component != nil {
+		cell.Tooltip(componentPreview(*slot.Component))
+	}
 	cell.OnClick(func() { choose(slot) }).Children(func() {
 		c := slot.Component
 		if c == nil {

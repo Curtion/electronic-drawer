@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -77,8 +79,6 @@ func (e *slotPanel) details() {
 			e.save(func(ctx context.Context) error { return e.page.service.ClearSlot(ctx, e.slot) })
 		}})
 	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Gap(14)).Children(func() {
-		name := e.catalog.names[c.CategoryID]
-		ui.Text(name).Style(subheading, s.BreakAll(true))
 		property := func(label, v string) {
 			if v == "" {
 				return
@@ -89,10 +89,11 @@ func (e *slotPanel) details() {
 			})
 		}
 		property("主值", c.PrimaryValueRaw)
-		property("型号", c.Model)
+		property("型号 / 名称", c.Model)
 		property("封装", c.Package)
-		for _, attr := range e.catalog.categories[c.CategoryID].Attributes {
-			property(attr.Label, c.Attributes[attr.Key])
+		property("标签", strings.Join(c.Tags, " · "))
+		for _, key := range slices.Sorted(maps.Keys(c.Attributes)) {
+			property(key, c.Attributes[key])
 		}
 		if c.LCSCCode != "" {
 			ui.Row().Style(s.Gap(8), s.Align(s.Start)).Children(func() {
@@ -129,7 +130,10 @@ func (e *slotPanel) edit() {
 	c := *e.slot.Component
 	f := newComponentForm(e.catalog, c)
 	save := func() {
-		draft := f.draft()
+		draft, ok := f.draft(e.warning)
+		if !ok {
+			return
+		}
 		e.save(func(ctx context.Context) error { return e.page.service.UpdateComponent(ctx, draft) })
 	}
 	if len(c.SlotIDs) > 1 {
@@ -147,11 +151,14 @@ func (e *slotPanel) edit() {
 func (e *slotPanel) create(previous *drawer.Component) {
 	var initial drawer.Component
 	if previous != nil {
-		initial = drawer.Component{CategoryID: previous.CategoryID, Package: previous.Package, Attributes: previous.Attributes}
+		initial = drawer.Component{Tags: previous.Tags, Package: previous.Package, Attributes: previous.Attributes}
 	}
 	f := newComponentForm(e.catalog, initial)
 	create := func(force bool) {
-		c := f.draft()
+		c, ok := f.draft(e.warning)
+		if !ok {
+			return
+		}
 		e.place(func(ctx context.Context, n *int) error {
 			return e.page.service.CreateAndPlace(ctx, e.slot, c, n, force)
 		})
@@ -201,7 +208,7 @@ func (e *slotPanel) continueToggle() {
 
 func (e *slotPanel) reuse() {
 	q := ui.NewSignal("")
-	ui.SearchField(q).Placeholder("搜索主值、型号、封装或立创编号").Label("搜索元器件").Style(inputStyle)
+	ui.SearchField(q).Placeholder("搜索主值、型号 / 名称、封装或立创编号").Label("搜索元器件").Style(inputStyle)
 	ui.Column().Style(s.Gap(6)).Children(func() {
 		ui.Text("数量")
 		ui.TextInput(e.quantity).Placeholder("选填").Label("数量").Style(inputStyle)
@@ -219,7 +226,7 @@ func (e *slotPanel) reuse() {
 			ui.Text("正在检索…").Style(muted)
 			return
 		}
-		rows := results.Get()
+		rows := results.Get().Rows
 		if len(rows) == 0 {
 			ui.Text("没有匹配的元器件").Style(muted)
 			return
@@ -233,18 +240,11 @@ func (e *slotPanel) reuse() {
 }
 
 func (e *slotPanel) candidate(c drawer.Component) {
-	name := e.catalog.names[c.CategoryID]
 	summary := componentSummary(c)
-	details := []string{fmt.Sprintf("%d 格在盒", len(c.SlotIDs)), name}
-	for _, a := range e.catalog.categories[c.CategoryID].Attributes {
-		if v := c.Attributes[a.Key]; v != "" {
-			details = append(details, v)
-		}
+	text := fmt.Sprintf("%d 格在盒", len(c.SlotIDs))
+	if details := componentDetails(c); details != "" {
+		text += "  ·  " + details
 	}
-	if c.Notes != "" {
-		details = append(details, c.Notes)
-	}
-	text := strings.Join(details, "  ·  ")
 	ui.Column().Style(s.Background(canvas), s.Radius(7), s.Padding(12), s.Gap(8)).Children(func() {
 		ui.Text(summary).Style(subheading, s.BreakAll(true))
 		ui.Text(text).Style(muted, s.BreakAll(true))

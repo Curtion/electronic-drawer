@@ -1,4 +1,4 @@
-Status: ready-for-agent
+Status: resolved
 
 # 纯标签与自由扩展参数重构及内嵌本地 HTTP / AI 接入规格
 
@@ -162,3 +162,24 @@ Status: ready-for-agent
 
 - 对应领域文档已先一步更新：词汇表已将**分类**替换为**标签**并明确**型号/名称**与自由**扩展参数**语义；架构决策已新增 ADR-0005（替代原 ADR-0003）与 ADR-0006。
 - 重构完成并通过验证后，即可直接用桌面端新提供的「AI 接入」Skill 与本地 HTTP 接口，对用户现有的 `6×8` 实物盒表格（`A1:H6` 对应 `A1`–`F8`，`AMS1117` 位于 `F3`，含 `04002` / `4.2μF` / `NH245` / `MA5889` 等待核对项）进行真实端到端核对与批量入库。
+
+## Comments
+
+5 张工单共 28 项验收通过。[评审记录](review.md)逐条列出两组发现、对应的 9 个改进提交及回归结果。
+
+| 工单 | 实现提交 | 通过项数 |
+| --- | --- | ---: |
+| [01 标签管理](issues/01-tags-model-and-management-page.md) | `2c8e342` | 4 |
+| [02 元器件录入与自由扩展参数](issues/02-component-tags-free-attributes-and-entry.md) | `3203030` | 6 |
+| [03 多标签检索与主值量纲](issues/03-tag-search-dimension-sorting-and-remove-categories.md) | `a7ed657` | 6 |
+| [04 本机 HTTP 只读接口与 AI 接入](issues/04-embedded-localhost-http-readonly-and-ai-page.md) | `1936e89` | 6 |
+| [05 本机 HTTP 写入与桌面同步](issues/05-http-writes-batch-fill-and-live-refresh.md) | `16a7d7b` | 6 |
+| **合计** | | **28** |
+
+在 `86c1cd3` 上使用启用 TLS 的真实 PostgreSQL 18.6、隔离 Schema、MyGo `ui.NewTester` 与回环 HTTP 验收。`go test -shuffle=on` 和 `go test -race` 每轮均通过 115 个顶层测试和 19 个子测试，均无失败或跳过。`go vet ./...`、`go tool mygo vet .` 与 `git diff --check` 均通过。
+
+另在仓库外针对公开接口运行 18 项独立测试（`-race -count=2`），两轮全部通过。在隔离的 `6×8` 元件盒中，用合成数据演练 44 格，确认演练未写入，再正式提交并核对 `F3` 为 `AMS1117`。重复提交返回 44 个占用冲突，混合有效与无效条目的批次整批回滚。八类字段含空字符（U+0000）时，演练和正式提交均逐格报告错误。验收未使用用户的真实库存。
+
+MyGo Windows amd64 构建通过。使用隔离配置启动原生程序，确认仅监听 `127.0.0.1`。未连接数据库时，`GET /api/health` 返回 `200`，数据接口返回 `503`。正常退出后端口已释放。
+
+**适用范围**　初始迁移仅适用于全新 Schema，本次不提供旧分类数据迁移。

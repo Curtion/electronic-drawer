@@ -1,60 +1,57 @@
 package main
 
 import (
+	"strconv"
+	"strings"
 	"testing"
 
-	"github.com/Curtion/electronic-drawer/internal/drawer"
 	"github.com/egoist/mygo/ui"
 )
 
-func TestEditingModelKeepsTheCategoryWhenTwoPathsLookIdentical(t *testing.T) {
-	s, db, first := searchScreen(t)
-	ctx := t.Context()
-	id, err := db.CreateCategory(ctx, 0, "电容 / 贴片陶瓷电容", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	slots, err := db.Slots(ctx, first.BoxID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := *slots[0].Component
-	c.CategoryID, c.Attributes = id, nil
-	if err := db.UpdateComponent(ctx, c); err != nil {
-		t.Fatal(err)
-	}
-	s.click("元件盒")
-	s.expect("格子 A1")
+func TestSlotEntryAcceptsGenericNameMultipleTagsAndATypedNewTag(t *testing.T) {
+	s := boxScreen(t)
 	s.click("格子 A1")
-	s.click("编辑元器件")
-	s.fill("型号", "只修改型号")
-	s.click("保存规格")
-	s.leave("保存规格")
-	rows, err := db.Search(ctx, drawer.SearchQuery{Keywords: "只修改型号"})
-	if err != nil || len(rows) != 1 || rows[0].CategoryID != id {
-		t.Fatalf("修改型号改变了分类，期望 %d，得到 %+v，%v", id, rows, err)
+	s.click("保存到格子")
+	s.expect("请填写型号 / 名称或主值")
+	if _, exists := s.AccessByRole(ui.RoleComboBox, "分类"); exists {
+		t.Fatal("录入不应再要求分类")
 	}
+	s.fill("标签", "le")
+	s.click("LED")
+	s.Type("贴片")
+	s.Key(0, ui.KeyEnter)
+	s.Type("指示灯")
+	s.fill("型号 / 名称", "蓝光 LED")
+	s.click("保存到格子")
+	s.expect("1 / 48", "蓝光 LED")
+	s.click("格子 A1")
+	s.expect("格子详情", "LED · 贴片 · 指示灯")
+	s.click("标签管理")
+	s.expect("指示灯")
 }
 
-func TestEditingVisibleFieldsKeepsTheHistoryOfRemovedAttributes(t *testing.T) {
-	s, db, first := searchScreen(t)
-	if err := db.RemoveAttribute(t.Context(), first.Component.CategoryID, "dielectric"); err != nil {
-		t.Fatal(err)
-	}
-	s.click("元件盒")
-	s.expect("格子 A1")
+func TestSlotEntryAutocompletesAttributeNamesAndTheirValuesFromTheLibrary(t *testing.T) {
+	s := boxScreen(t)
 	s.click("格子 A1")
-	s.click("编辑元器件")
-	if s.HasText("X7R") {
-		t.Fatal("仍显示已移除的介质")
+	s.fill("型号 / 名称", "四脚轻触开关")
+	s.attribute(1, "触发压力", "160gf")
+	s.attribute(2, "高度", "5mm")
+	s.click("保存到格子")
+	s.expect("1 / 48")
+	s.click("格子 A2")
+	s.fill("型号 / 名称", "两脚开关")
+	s.click("添加参数")
+	s.fill("参数名 1", "触发")
+	s.click("触发压力")
+	s.click("参数值 1")
+	if s.HasExactText("5mm") {
+		t.Fatal("参数值补全不应混入其他参数的值")
 	}
-	s.fill("型号", "修改型号后")
-	s.click("保存规格")
-	s.leave("保存规格")
-	rows, err := db.Search(t.Context(), drawer.SearchQuery{Keywords: "修改型号后"})
-	if err != nil || len(rows) != 1 || rows[0].Attributes["dielectric"] != "X7R" {
-		t.Fatalf("修改型号丢失了历史介质，得到 %v %v", rows, err)
-	}
+	s.click("160gf")
+	s.click("保存到格子")
+	s.expect("2 / 48")
+	s.click("格子 A2")
+	s.expect("格子详情", "触发压力", "160gf")
 }
 
 func boxScreen(t *testing.T) screen {
@@ -67,36 +64,39 @@ func boxScreen(t *testing.T) screen {
 	return s
 }
 
-func (s screen) category(name string) {
+func (s screen) tag(name string) {
 	s.t.Helper()
-	s.fill("分类", name)
+	s.fill("标签", name)
 	s.Key(0, ui.KeyEnter)
 }
 
-func TestSlotEntryValidatesInputAndShowsTheSelectedCategoryFieldsAndGridSummary(t *testing.T) {
+func (s screen) attribute(n int, name, value string) {
+	s.t.Helper()
+	s.click("添加参数")
+	s.fill("参数名 "+strconv.Itoa(n), name)
+	s.fill("参数值 "+strconv.Itoa(n), value)
+}
+
+func TestSlotEntryPreservesDraftWhenBrowsingReuseAndValidatesFreeAttributes(t *testing.T) {
 	s := boxScreen(t)
 	s.click("格子 A1")
-	s.click("保存到格子")
-	s.expect("请选择分类")
-	s.category("贴片电阻")
-	s.expect("精度", "功率")
-	s.click("保存到格子")
-	s.expect("请填写型号或主值")
-	s.category("贴片陶瓷电容")
-	s.expect("介质", "耐压")
-	if s.HasExactText("功率") {
-		t.Fatal("切换分类后仍显示电阻的扩展参数")
-	}
+	s.tag("电容")
 	s.fill("主值", "100nF")
 	s.fill("封装", "06")
 	s.click("0603")
-	s.fill("耐压", "50V")
-	s.fill("介质", "X7R")
+	s.attribute(1, "耐压", "50V")
+	s.attribute(2, "", "X7R")
+	s.click("保存到格子")
+	s.expect("请为扩展参数填写参数名")
+	s.fill("参数名 2", " 耐压 ")
+	s.click("保存到格子")
+	s.expect("参数名重复")
+	s.fill("参数名 2", "介质")
 	s.fill("立创编号", "c14663")
 	s.click("从库中复用")
 	s.click("新建元器件")
-	if !s.HasText("X7R") || !s.HasText("50V") {
-		t.Fatal("查看元器件库后丢失了正在填写的扩展参数")
+	if !s.HasText("X7R") || !s.HasText("50V") || !s.HasExactText("电容") {
+		t.Fatal("查看元器件库后丢失了正在填写的标签或扩展参数")
 	}
 	s.fill("备注", "去耦")
 	s.fill("数量", "-1")
@@ -105,11 +105,14 @@ func TestSlotEntryValidatesInputAndShowsTheSelectedCategoryFieldsAndGridSummary(
 	s.fill("数量", "0")
 	s.click("保存到格子")
 	s.expect("1 / 48", "100nF", "0603", "×0")
-	s.click("格子 A2")
-	s.category("微控制器")
-	s.fill("型号", "STM32F103")
-	s.click("保存到格子")
-	s.expect("2 / 48", "STM32F103")
+	cell, ok := s.AccessByRole(ui.RoleButton, "格子 A1")
+	for _, field := range []string{"100nF", "0603", "C14663", "电容", "耐压 50V", "介质 X7R"} {
+		if !ok || !strings.Contains(cell.Description, field) {
+			t.Fatalf("网格预览缺少 %q，得到 %q", field, cell.Description)
+		}
+	}
+	s.click("格子 A1")
+	s.expect("格子详情", "电容", "耐压", "50V", "介质", "X7R", "去耦", "C14663")
 }
 
 func TestSlotReuseSearchMatchesEquivalentValuesAndIgnoresStatusLabels(t *testing.T) {
@@ -132,19 +135,23 @@ func TestSlotReuseSearchMatchesEquivalentValuesAndIgnoresStatusLabels(t *testing
 func TestSimilarNoticeAllowsReuseAndIntentionalDuplicateWithCustomPackage(t *testing.T) {
 	s := boxScreen(t)
 	s.click("格子 A1")
-	s.category("贴片电阻")
+	s.tag("电阻")
 	s.fill("主值", "4k7")
 	s.fill("封装", "MELF-0204")
+	s.attribute(1, "精度", "±1%")
 	s.click("保存到格子")
 	s.expect("1 / 48")
 	for i, coord := range []string{"A2", "A3"} {
 		s.click("格子 " + coord)
-		s.category("贴片电阻")
+		s.tag("排阻")
 		s.fill("主值", "4700Ω")
 		s.fill("封装", "MEL")
 		s.click("MELF-0204")
 		s.click("保存到格子")
 		s.expect("已有相似元器件", "4k7  ·  MELF-0204")
+		if !s.HasText("电阻") || !s.HasText("精度 ±1%") {
+			t.Fatal("相似候选应显示已有元器件的标签和参数")
+		}
 		if i == 0 {
 			s.click("复用此项")
 			s.expect("2 / 48")
@@ -159,6 +166,8 @@ func TestSimilarNoticeAllowsReuseAndIntentionalDuplicateWithCustomPackage(t *tes
 	s.click("格子 B1")
 	s.click("从库中复用")
 	s.fill("搜索元器件", "MELF 4700")
+	s.expect("4700Ω  ·  MELF-0204", "4k7  ·  MELF-0204")
+	s.fill("搜索元器件", "排阻 MELF 4700")
 	s.expect("4700Ω  ·  MELF-0204")
 	if s.HasExactText("4k7  ·  MELF-0204") {
 		t.Fatal("仍显示不匹配的复用结果")
@@ -171,9 +180,9 @@ func TestSimilarNoticeAllowsReuseAndIntentionalDuplicateWithCustomPackage(t *tes
 func TestSlotDetailsEditSharedSpecificationsOrReplaceOnlyThisSlotAndClearKeepsCatalog(t *testing.T) {
 	s := boxScreen(t)
 	s.click("格子 A1")
-	s.category("贴片电阻")
+	s.tag("电阻")
 	s.fill("主值", "4k7")
-	s.fill("精度", "1%")
+	s.attribute(1, "精度", "1%")
 	s.fill("备注", "信号")
 	s.fill("立创编号", "c123")
 	s.click("保存到格子")
@@ -199,7 +208,7 @@ func TestSlotDetailsEditSharedSpecificationsOrReplaceOnlyThisSlotAndClearKeepsCa
 	s.expect("10k  ·  C123")
 	s.click("编辑元器件")
 	s.click("仅为本格子更换 / 新建元器件")
-	s.category("贴片电阻")
+	s.tag("电阻")
 	s.fill("主值", "20k")
 	s.click("保存到格子")
 	s.leave("保存到格子")
@@ -217,15 +226,15 @@ func TestSlotDetailsEditSharedSpecificationsOrReplaceOnlyThisSlotAndClearKeepsCa
 	s.click("格子 A3")
 	s.click("从库中复用")
 	s.fill("搜索元器件", "C123")
-	s.expect("0 格在盒", "10k  ·  C123")
+	s.expect("0 格在盒", "10k  ·  C123", "电阻", "精度 1%")
 	s.click("复用此项")
 	s.expect("2 / 48", "10k")
 }
 
-func TestOccupiedBoxCannotShrinkAndDeletingItKeepsComponentAndCategoryProtection(t *testing.T) {
+func TestOccupiedBoxCannotShrinkAndDeletingItKeepsTheTaggedComponent(t *testing.T) {
 	s := boxScreen(t)
 	s.click("格子 F8")
-	s.category("贴片电阻")
+	s.tag("电阻")
 	s.fill("主值", "1k")
 	s.click("保存到格子")
 	s.expect("1 / 48")
@@ -247,11 +256,5 @@ func TestOccupiedBoxCannotShrinkAndDeletingItKeepsComponentAndCategoryProtection
 	s.expect("0 / 2")
 	s.click("格子 A1")
 	s.click("从库中复用")
-	s.expect("0 格在盒", "1k")
-	s.click("分类管理")
-	s.expect("贴片电阻")
-	s.click("贴片电阻")
-	s.click("删除分类")
-	s.click("确认删除")
-	s.expect("该分类仍被元器件引用")
+	s.expect("0 格在盒", "1k", "电阻")
 }

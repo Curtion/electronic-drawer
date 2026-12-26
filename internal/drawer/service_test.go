@@ -188,57 +188,25 @@ func startSelfSignedPG(t *testing.T) int {
 	return ln.Addr().(*net.TCPAddr).Port
 }
 
-func TestOpeningSameDatabaseAgainPreservesSeededCategories(t *testing.T) {
+func TestReopeningFreshInventoryPreservesTagsSpecificationsAndLocations(t *testing.T) {
+	ctx := t.Context()
 	dsn := testdb.New(t)
-	read := func() []drawer.Category {
-		t.Helper()
-		service, err := drawer.Open(t.Context(), dsn)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer service.Close()
-		cats, err := service.Categories(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
-		return cats
+	s := openDrawer(t, dsn)
+	slot := testSlots(t, s, drawer.Box{Name: "去耦", Rows: 1, Cols: 1})[0]
+	c := drawer.Component{Tags: []string{"电容", "贴片", "陶瓷"}, Package: "0402", PrimaryValueRaw: "0.1uF",
+		Attributes: map[string]string{"耐压": "25V", "容差": "±10%"}}
+	if err := s.CreateAndPlace(ctx, slot, c, new(0), false); err != nil {
+		t.Fatal(err)
 	}
-	first := read()
-	want := map[string]struct{ kind, label string }{
-		"贴片电阻":   {"resistance", "精度"},
-		"贴片陶瓷电容": {"capacitance", "耐压"},
-		"功率电感":   {"inductance", "饱和电流"},
-		"微控制器":   {"", "工作电压"},
-		"整流二极管":  {"", "耐压"},
-		"三极管":    {"", "类型"},
-		"贴片 LED": {"", "颜色"},
-		"无源晶振":   {"frequency", "负载电容"},
-		"排针":     {"", "间距"},
+	q := drawer.SearchQuery{Tags: []string{"电容", "陶瓷"}, Keywords: "100nF"}
+	before, err := s.Search(ctx, q)
+	if err != nil || len(before.Rows) != 1 || len(before.Rows[0].Locations) != 1 || before.Rows[0].Locations[0].ID != slot.ID {
+		t.Fatalf("初始迁移后应能保存和检索元器件及其位置，得到 %+v %v", before, err)
 	}
-	roots := map[int64]string{}
-	for _, c := range first {
-		if c.ParentID == 0 {
-			roots[c.ID] = c.Name
-		}
-	}
-	for _, c := range first {
-		spec, check := want[c.Name]
-		if !check {
-			continue
-		}
-		if roots[c.ParentID] == "" || c.DefaultKind != spec.kind {
-			t.Errorf("分类层级或量纲错误：%+v", c)
-		}
-		for _, a := range c.Attributes {
-			if a.Label == spec.label && a.Key != "" && len(a.Presets) > 0 {
-				delete(want, c.Name)
-			}
-		}
-	}
-	if len(want) > 0 {
-		t.Fatalf("缺少预置分类或模板：%v", want)
-	}
-	if !reflect.DeepEqual(read(), first) {
-		t.Fatal("重新连接改变了已有分类、标识或模板")
+	s.Close()
+	reopened := openDrawer(t, dsn)
+	after, err := reopened.Search(ctx, q)
+	if err != nil || !reflect.DeepEqual(before, after) || len(tags(t, reopened)) != 24 {
+		t.Fatalf("重新连接改变了标签、规格或存放位置，得到 %+v %v", after, err)
 	}
 }

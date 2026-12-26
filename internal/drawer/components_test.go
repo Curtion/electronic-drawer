@@ -2,6 +2,8 @@ package drawer_test
 
 import (
 	"errors"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -37,11 +39,7 @@ func TestCreatingComponentInSlotPersistsSpecificationsAndZeroQuantity(t *testing
 	dsn := testdb.New(t)
 	s := openDrawer(t, dsn)
 	empty := testSlots(t, s, drawer.Box{Name: "电源", Rows: 1, Cols: 2})
-	category, err := s.CreateCategory(ctx, 0, "稳压器", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := drawer.Component{CategoryID: category, Model: " AMS1117-3.3 ", Package: " SOT-223 ", LCSCCode: " c12345 ", Notes: "备件"}
+	c := drawer.Component{Tags: []string{"芯片", " ldo ", "LDO", "稳压器"}, Model: " AMS1117-3.3 ", Package: " SOT-223 ", LCSCCode: " c12345 ", Notes: "备件"}
 	if err := s.CreateAndPlace(ctx, empty[1], c, new(0), false); err != nil {
 		t.Fatal(err)
 	}
@@ -55,43 +53,35 @@ func TestCreatingComponentInSlotPersistsSpecificationsAndZeroQuantity(t *testing
 		t.Fatalf("格子 %+v，%v", slots, err)
 	}
 	got := slots[1].Component
-	if got == nil || got.ID == 0 || got.CategoryID != category || got.Package != "SOT-223" || got.Model != "AMS1117-3.3" || got.LCSCCode != "C12345" || got.Notes != "备件" {
+	if got == nil || got.ID == 0 || !slices.Equal(got.Tags, []string{"芯片", "LDO", "稳压器"}) || got.Package != "SOT-223" || got.Model != "AMS1117-3.3" || got.LCSCCode != "C12345" || got.Notes != "备件" {
 		t.Fatalf("元器件 %+v", got)
 	}
 }
-func TestPrimaryValuesPersistSIByCategoryOrExplicitUnitAndKeepUnusualText(t *testing.T) {
+
+func TestPrimaryValuesInferDimensionFromUnitsAndKeepAmbiguousOrUnusualText(t *testing.T) {
 	ctx := t.Context()
 	s := openDrawer(t, testdb.New(t))
 	cases := []struct {
-		hint, raw, kind string
-		si              float64
+		raw, kind string
+		si        float64
 	}{
-		{"", "4R7", "resistance", 4.7}, {"", "4.7Ω", "resistance", 4.7},
-		{"", "4k7", "resistance", 4700}, {"", "4.7KΩ", "resistance", 4700},
-		{"", "1M2", "resistance", 1.2e6}, {"", "1MΩ", "resistance", 1e6}, {"", "1mΩ", "resistance", 1e-3},
-		{"", "100R", "resistance", 100}, {"", "10k", "resistance", 10000}, {"resistance", "10000", "resistance", 10000},
-		{"", "10pF", "capacitance", 1e-11}, {"", "100nF", "capacitance", 1e-7}, {"", "0.1uF", "capacitance", 1e-7},
-		{"capacitance", "4u7", "capacitance", 4.7e-6}, {"capacitance", "100n", "capacitance", 1e-7},
-		{"", "2 mF", "capacitance", .002}, {"", "3μF", "capacitance", 3e-6}, {"", "4µF", "capacitance", 4e-6},
-		{"inductance", "4u7", "inductance", 4.7e-6}, {"capacitance", "4u7H", "inductance", 4.7e-6},
-		{"", "1nH", "inductance", 1e-9}, {"", "1μH", "inductance", 1e-6}, {"", "1uH", "inductance", 1e-6},
-		{"", "2mH", "inductance", .002}, {"", "2H", "inductance", 2},
-		{"", "8MHz", "frequency", 8e6}, {"", "32.768kHz", "frequency", 32768}, {"", "2GHz", "frequency", 2e9}, {"", "50hz", "frequency", 50},
-		{"", "120mV", "voltage", .12}, {"", "3.3V", "voltage", 3.3}, {"", "100mA", "current", .1}, {"", "2A", "current", 2},
-		{"", "0Ω", "resistance", 0}, {"", "双联可调", "", 0}, {"resistance", "10k±1%", "", 0},
-		{"capacitance", "4.7u7", "", 0}, {"", "NaN", "", 0}, {"", "4u7", "", 0},
+		{"4R7", "resistance", 4.7}, {"4.7Ω", "resistance", 4.7},
+		{"4k7", "resistance", 4700}, {"4.7KΩ", "resistance", 4700},
+		{"1M2", "resistance", 1.2e6}, {"1MΩ", "resistance", 1e6}, {"1mΩ", "resistance", 1e-3},
+		{"100R", "resistance", 100}, {"10k", "resistance", 10000}, {"20kΩ", "resistance", 20000}, {"600Ω", "resistance", 600},
+		{"30pF", "capacitance", 3e-11}, {"100nF", "capacitance", 1e-7}, {"0.1uF", "capacitance", 1e-7},
+		{"10μF", "capacitance", 1e-5}, {"0.1μF", "capacitance", 1e-7},
+		{"2 mF", "capacitance", .002}, {"3μF", "capacitance", 3e-6}, {"4µF", "capacitance", 4e-6},
+		{"4u7H", "inductance", 4.7e-6}, {"1nH", "inductance", 1e-9}, {"1μH", "inductance", 1e-6}, {"1uH", "inductance", 1e-6},
+		{"2mH", "inductance", .002}, {"2H", "inductance", 2},
+		{"12MHz", "frequency", 12e6}, {"32.768kHz", "frequency", 32768}, {"2GHz", "frequency", 2e9}, {"50hz", "frequency", 50},
+		{"120mV", "voltage", .12}, {"3.3V", "voltage", 3.3}, {"100mA", "current", .1}, {"2A", "current", 2},
+		{"0Ω", "resistance", 0}, {"双联可调", "", 0}, {"10k±1%", "", 0}, {"10000", "", 0},
+		{"4.7u7", "", 0}, {"NaN", "", 0}, {"4u7", "", 0}, {"100n", "", 0},
 	}
 	slots := testSlots(t, s, drawer.Box{Name: "测试", Rows: 1, Cols: len(cases)})
-	categories := map[string]int64{}
 	for i, tc := range cases {
-		if categories[tc.hint] == 0 {
-			id, err := s.CreateCategory(ctx, 0, "测试"+tc.hint, tc.hint)
-			if err != nil {
-				t.Fatal(err)
-			}
-			categories[tc.hint] = id
-		}
-		c := drawer.Component{CategoryID: categories[tc.hint], PrimaryValueRaw: tc.raw}
+		c := drawer.Component{Tags: []string{"电感", "磁珠"}, PrimaryValueRaw: tc.raw}
 		if err := s.CreateAndPlace(ctx, slots[i], c, nil, true); err != nil {
 			t.Fatalf("%q: %v", tc.raw, err)
 		}
@@ -103,33 +93,24 @@ func TestPrimaryValuesPersistSIByCategoryOrExplicitUnitAndKeepUnusualText(t *tes
 	for i, tc := range cases {
 		c := got[i].Component
 		if c == nil || c.PrimaryValueRaw != tc.raw || c.PrimaryValueKind != tc.kind || (c.PrimaryValueSI == nil) != (tc.kind == "") || c.PrimaryValueSI != nil && *c.PrimaryValueSI != tc.si {
-			t.Errorf("量纲提示 %s，主值 %q 应为 %s %g，得到 %+v", tc.hint, tc.raw, tc.kind, tc.si, c)
+			t.Errorf("主值 %q 应为 %s %g，得到 %+v", tc.raw, tc.kind, tc.si, c)
 		}
 	}
 }
 
-func TestPlacementValidatesCategoryAndIdentityAndPreservesCategoryAttributes(t *testing.T) {
+func TestPlacementValidatesIdentityAndFreeAttributesAndTrimsBothKeysAndValues(t *testing.T) {
 	ctx := t.Context()
 	s := openDrawer(t, testdb.New(t))
 	slots := testSlots(t, s, drawer.Box{Name: "散件", Rows: 1, Cols: 1})
-	categories, err := s.Categories(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var cat int64
-	for _, c := range categories {
-		if c.Name == "贴片电阻" {
-			cat = c.ID
-		}
-	}
-	c := drawer.Component{CategoryID: cat, PrimaryValueRaw: "4k7", Attributes: map[string]string{"tolerance": " 1% ", "power": "1/4W"}}
+	c := drawer.Component{Model: "蓝光 LED", Attributes: map[string]string{" 颜色 ": " 蓝 ", "正向电压": "3V", "备注": " ", "": ""}}
 	for _, tc := range []struct {
 		draft   drawer.Component
 		n       *int
 		message string
 	}{
-		{drawer.Component{Model: "示例"}, nil, "请选择分类"},
-		{drawer.Component{CategoryID: cat, Model: "  ", PrimaryValueRaw: "　"}, nil, "型号或主值"},
+		{drawer.Component{Model: "  ", PrimaryValueRaw: "　"}, nil, "型号 / 名称或主值"},
+		{drawer.Component{Model: "蓝光 LED", Attributes: map[string]string{"　": "蓝"}}, nil, "参数名"},
+		{drawer.Component{Model: "蓝光 LED", Attributes: map[string]string{"颜色": "蓝", " 颜色": "红"}}, nil, "重复"},
 		{c, new(-1), "非负整数"},
 	} {
 		err := s.CreateAndPlace(ctx, slots[0], tc.draft, tc.n, false)
@@ -140,11 +121,8 @@ func TestPlacementValidatesCategoryAndIdentityAndPreservesCategoryAttributes(t *
 	if err := s.CreateAndPlace(ctx, slots[0], c, nil, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DeleteCategory(ctx, cat); err == nil || !strings.Contains(err.Error(), "分类仍被元器件引用") {
-		t.Fatalf("删除已使用分类：%v", err)
-	}
 	got, err := s.Slots(ctx, slots[0].BoxID)
-	if err != nil || got[0].Component == nil || got[0].Component.Attributes["tolerance"] != "1%" || got[0].Component.Attributes["power"] != "1/4W" || got[0].Quantity != nil {
+	if err != nil || got[0].Component == nil || !maps.Equal(got[0].Component.Attributes, map[string]string{"颜色": "蓝", "正向电压": "3V"}) || got[0].Quantity != nil {
 		t.Fatalf("录入后规格或数量错误：%+v，%v", got, err)
 	}
 }
@@ -154,11 +132,7 @@ func TestConcurrentCreationInSameSlotLeavesOneComponentAndRetryElsewhereWorks(t 
 	dsn := testdb.New(t)
 	a, b := openDrawer(t, dsn), openDrawer(t, dsn)
 	slots := testSlots(t, a, drawer.Box{Name: "芯片盒", Rows: 1, Cols: 2})
-	cat, err := a.CreateCategory(ctx, 0, "新芯片", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	first, second := drawer.Component{CategoryID: cat, Model: "STM32"}, drawer.Component{CategoryID: cat, Model: "CH32"}
+	first, second := drawer.Component{Model: "STM32"}, drawer.Component{Model: "CH32"}
 	done := make(chan error, 1)
 	go func() { done <- a.CreateAndPlace(ctx, slots[0], first, nil, false) }()
 	e2 := b.CreateAndPlace(ctx, slots[0], second, new(2), false)
@@ -183,44 +157,44 @@ func TestConcurrentCreationInSameSlotLeavesOneComponentAndRetryElsewhereWorks(t 
 	}
 }
 
-func TestSimilarComponentsWarnForLCSCOrMatchingPackageCategoryAndIdentity(t *testing.T) {
+func TestSimilarComponentsWarnForLCSCOrMatchingPackageAndIdentityRegardlessOfTags(t *testing.T) {
 	ctx := t.Context()
 	s := openDrawer(t, testdb.New(t))
-	slots := testSlots(t, s, drawer.Box{Name: "器件", Rows: 1, Cols: 4})
-	cat, err := s.CreateCategory(ctx, 0, "陶瓷", "capacitance")
-	if err != nil {
-		t.Fatal(err)
-	}
-	other, err := s.CreateCategory(ctx, 0, "薄膜", "capacitance")
-	if err != nil {
-		t.Fatal(err)
-	}
-	original := drawer.Component{CategoryID: cat, Model: "CL10B", Package: "0603", PrimaryValueRaw: "100nF", LCSCCode: "C14663"}
+	slots := testSlots(t, s, drawer.Box{Name: "器件", Rows: 1, Cols: 5})
+	original := drawer.Component{Tags: []string{"电容", "陶瓷"}, Model: "CL10B", Package: "0603", PrimaryValueRaw: "100nF", LCSCCode: "C14663"}
 	if err := s.CreateAndPlace(ctx, slots[0], original, nil, false); err != nil {
 		t.Fatal(err)
 	}
-	alias := drawer.Component{CategoryID: cat, Package: "0603", PrimaryValueRaw: "0.1uF"}
+	alias := drawer.Component{Tags: []string{"薄膜"}, Package: "0603", PrimaryValueRaw: "0.1uF"}
 	for _, c := range []drawer.Component{
 		alias,
-		{CategoryID: cat, Package: "0603", Model: "CL10B"},
-		{CategoryID: other, Package: "0805", Model: "X", LCSCCode: " c14663 "},
+		{Package: "0603", Model: "CL10B"},
+		{Package: "0805", Model: "X", LCSCCode: " c14663 "},
 	} {
 		err := s.CreateAndPlace(ctx, slots[1], c, nil, false)
 		var warning *drawer.SimilarComponents
-		if !errors.As(err, &warning) || len(warning.Matches) != 1 || warning.Matches[0].Model != original.Model {
+		if !errors.As(err, &warning) || len(warning.Matches) != 1 || warning.Matches[0].Model != original.Model || !slices.Equal(warning.Matches[0].Tags, original.Tags) {
 			t.Fatalf("%+v 应提示相似元器件，得到 %v", c, err)
 		}
 	}
 	if err := s.CreateAndPlace(ctx, slots[1], alias, nil, true); err != nil {
 		t.Fatalf("坚持新建：%v", err)
 	}
-	alias.CategoryID = other
-	if err := s.CreateAndPlace(ctx, slots[2], alias, nil, false); err != nil {
-		t.Fatalf("不同分类：%v", err)
-	}
 	alias.Package = "0402"
-	if err := s.CreateAndPlace(ctx, slots[3], alias, nil, false); err != nil {
+	if err := s.CreateAndPlace(ctx, slots[2], alias, nil, false); err != nil {
 		t.Fatalf("不同封装：%v", err)
+	}
+	alias.PrimaryValueRaw = "100nH"
+	if err := s.CreateAndPlace(ctx, slots[3], alias, nil, false); err != nil {
+		t.Fatalf("不同量纲：%v", err)
+	}
+	free := drawer.Component{PrimaryValueRaw: "双联可调"}
+	if err := s.CreateAndPlace(ctx, slots[4], free, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	var warning *drawer.SimilarComponents
+	if err := s.CreateAndPlace(ctx, slots[4], free, nil, false); !errors.As(err, &warning) || len(warning.Matches) != 1 || warning.Matches[0].PrimaryValueRaw != "双联可调" {
+		t.Fatalf("同封装且相同未解析主值应提示相似：%v", err)
 	}
 }
 
@@ -228,11 +202,7 @@ func TestSharedEditingRechecksAllLocationsAndClearingKeepsTheComponent(t *testin
 	ctx := t.Context()
 	s := openDrawer(t, testdb.New(t))
 	slots := testSlots(t, s, drawer.Box{Name: "电容器", Rows: 1, Cols: 3})
-	cat, err := s.CreateCategory(ctx, 0, "陶瓷", "capacitance")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.CreateAndPlace(ctx, slots[0], drawer.Component{CategoryID: cat, PrimaryValueRaw: "100n"}, nil, false); err != nil {
+	if err := s.CreateAndPlace(ctx, slots[0], drawer.Component{Tags: []string{"电容"}, PrimaryValueRaw: "100nF"}, nil, false); err != nil {
 		t.Fatal(err)
 	}
 	read := func() []drawer.Slot {
@@ -251,7 +221,8 @@ func TestSharedEditingRechecksAllLocationsAndClearingKeepsTheComponent(t *testin
 	if len(draft.SlotIDs) != 2 || shared[1].Component.ID != draft.ID {
 		t.Fatal("应为同一元器件的两个格子")
 	}
-	draft.PrimaryValueRaw = "4u7"
+	draft.PrimaryValueRaw = "600Ω"
+	draft.Tags = []string{"磁珠", "滤波"}
 	if err := s.Place(ctx, shared[2], *shared[1].Component, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -262,12 +233,13 @@ func TestSharedEditingRechecksAllLocationsAndClearingKeepsTheComponent(t *testin
 		t.Fatalf("位置已变应要求再次确认：%v", err)
 	}
 	draft = *read()[0].Component
-	draft.PrimaryValueRaw = "4u7"
+	draft.PrimaryValueRaw = "600Ω"
+	draft.Tags = []string{"磁珠", "滤波"}
 	if err := s.UpdateComponent(ctx, draft); err != nil {
 		t.Fatal(err)
 	}
 	after := read()
-	if after[0].Component.PrimaryValueRaw != "4u7" || *after[2].Component.PrimaryValueSI != 4.7e-6 || after[1].Quantity != nil || after[1].Component != nil {
+	if after[0].Component.PrimaryValueRaw != "600Ω" || !slices.Equal(after[2].Component.Tags, []string{"磁珠", "滤波"}) || after[2].Component.PrimaryValueKind != "resistance" || *after[2].Component.PrimaryValueSI != 600 || after[1].Quantity != nil || after[1].Component != nil {
 		t.Fatal("共享编辑或清空失败")
 	}
 	if err := s.Place(ctx, after[0], *after[0].Component, new(0)); err != nil {
@@ -294,11 +266,7 @@ func TestShrinkingAndDeletingCheckActualOccupiedSlotsBeforeDiscardingPositions(t
 	box := drawer.Box{Name: "接插件", Rows: 2, Cols: 2}
 	slots := testSlots(t, s, box)
 	box.ID = slots[0].BoxID
-	cat, err := s.CreateCategory(ctx, 0, "排线", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.CreateAndPlace(ctx, slots[1], drawer.Component{CategoryID: cat, Model: "FPC"}, nil, false); err != nil {
+	if err := s.CreateAndPlace(ctx, slots[1], drawer.Component{Model: "FPC"}, nil, false); err != nil {
 		t.Fatal(err)
 	}
 	old, err := s.Slots(ctx, box.ID)
@@ -339,13 +307,9 @@ func TestConcurrentResizeAndEntryNeverLoseASuccessfullyPlacedComponent(t *testin
 	dsn := testdb.New(t)
 	a, b := openDrawer(t, dsn), openDrawer(t, dsn)
 	slots := testSlots(t, a, drawer.Box{Name: "芯片", Rows: 1, Cols: 2})
-	cat, err := a.CreateCategory(ctx, 0, "主控", "")
-	if err != nil {
-		t.Fatal(err)
-	}
 	done := make(chan error, 1)
 	go func() {
-		done <- a.CreateAndPlace(ctx, slots[1], drawer.Component{CategoryID: cat, Model: "STM32"}, nil, false)
+		done <- a.CreateAndPlace(ctx, slots[1], drawer.Component{Model: "STM32"}, nil, false)
 	}()
 	_, resize := b.SaveBox(ctx, drawer.Box{ID: slots[0].BoxID, Name: "芯片", Rows: 1, Cols: 1})
 	entry := <-done
@@ -381,10 +345,10 @@ func TestDeletingAComponentRechecksAllLocationsAndQuantitiesAcrossDevices(t *tes
 	lookup := func() drawer.SearchResult {
 		t.Helper()
 		results, err := a.Search(ctx, drawer.SearchQuery{Keywords: "10k"})
-		if err != nil || len(results) != 1 || len(results[0].Locations) != 2 {
+		if err != nil || len(results.Rows) != 1 || len(results.Rows[0].Locations) != 2 {
 			t.Fatalf("应仍有两个位置，得到 %+v，%v", results, err)
 		}
-		return results[0]
+		return results.Rows[0]
 	}
 	reject := func(shown drawer.SearchResult) {
 		t.Helper()

@@ -51,7 +51,7 @@ func TestLibraryEditsUnplacedHistoryAndWarnsBeforeChangingSharedSpecifications(t
 	s.expect("保存规格")
 	s.fill("主值", "")
 	s.click("保存规格")
-	s.expect("请填写型号或主值")
+	s.expect("请填写型号 / 名称或主值")
 	s.fill("主值", "22uF")
 	s.click("保存规格")
 	s.leave("保存规格")
@@ -62,7 +62,7 @@ func TestLibraryEditsUnplacedHistoryAndWarnsBeforeChangingSharedSpecifications(t
 	s.leave("22uF")
 	s.click("编辑")
 	s.expect("当前共用于 2 个格子，修改将同步影响所有位置")
-	s.fill("型号", "CC0603KRX7R9BB104")
+	s.fill("型号 / 名称", "CC0603KRX7R9BB104")
 	s.click("保存规格")
 	s.leave("保存规格")
 	s.expect("CC0603KRX7R9BB104", "常用 · A1", "备用 · AA18")
@@ -70,11 +70,47 @@ func TestLibraryEditsUnplacedHistoryAndWarnsBeforeChangingSharedSpecifications(t
 	s.expect("已选格子 A1", "CC0603KRX7R9BB104")
 }
 
+func TestLibraryEditsTagsAndFreeAttributesAndUpdatesTheOriginalSlot(t *testing.T) {
+	s := boxScreen(t)
+	s.click("格子 A1")
+	s.tag("LED")
+	s.tag("贴片")
+	s.fill("型号 / 名称", "蓝光 LED")
+	s.fill("封装", "0603")
+	s.fill("主值", "3V")
+	s.fill("立创编号", "c777")
+	s.attribute(1, "颜色", "蓝色")
+	s.click("保存到格子")
+	s.expect("1 / 48")
+	s.click("元器件库")
+	s.expect("散件 · A1", "3V", "蓝光 LED", "0603", "C777")
+	if !s.HasText("LED · 贴片") || !s.HasText("颜色 蓝色") {
+		t.Fatalf("元器件库卡片缺少标签或参数，得到 %q", s.Texts())
+	}
+	s.click("编辑")
+	s.expect("保存规格")
+	s.click("标签")
+	s.Key(0, ui.KeyBackspace)
+	s.tag("直插")
+	s.click("移除参数 1")
+	s.attribute(2, "亮度", "5mcd")
+	s.click("保存规格")
+	s.leave("保存规格")
+	s.expect("LED · 直插", "亮度 5mcd")
+	s.click("散件 · A1")
+	s.expect("已选格子 A1")
+	s.click("格子 A1")
+	s.expect("格子详情", "LED · 直插", "亮度", "5mcd")
+	if s.HasText("蓝色") || s.HasText("贴片") {
+		t.Fatal("修改后的格子详情仍显示旧标签或扩展参数")
+	}
+}
+
 func TestLibraryDeletesAnUnplacedComponentOnlyAfterConfirmation(t *testing.T) {
 	s := boxScreen(t)
 	s.click("格子 A1")
-	s.category("微控制器")
-	s.fill("型号", "STM32F103")
+	s.tag("微控制器")
+	s.fill("型号 / 名称", "STM32F103")
 	s.click("保存到格子")
 	s.expect("1 / 48")
 	s.click("格子 A1")
@@ -133,6 +169,7 @@ func TestLibraryDeletionListsAffectedSlotsAndRefreshesCountsAfterReconfirmation(
 func TestLCSCCodeOpensTheOfficialLookupFromSlotLibraryAndSearch(t *testing.T) {
 	dsn := testdb.New(t)
 	a := newApp(t.TempDir())
+	a.httpPort = 0
 	var opened []string
 	a.openURL = func(url string) { opened = append(opened, url) }
 	s := screen{ui.NewTester(a.view, 1280, 800), t}
@@ -147,7 +184,7 @@ func TestLCSCCodeOpensTheOfficialLookupFromSlotLibraryAndSearch(t *testing.T) {
 	s.newBox("电容", "1", "1")
 	s.expect("格子 A1")
 	s.click("格子 A1")
-	s.category("贴片陶瓷电容")
+	s.tag("电容")
 	s.fill("主值", "100nF")
 	s.fill("立创编号", " c14663 ")
 	s.click("保存到格子")

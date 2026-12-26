@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -13,34 +14,20 @@ import (
 )
 
 type componentCatalog struct {
-	categories        map[int64]drawer.Category
-	names             map[int64]string
-	options, packages []string
+	tags, packages []string
+	attributes     map[string][]string
 }
 
 func loadComponentCatalog(ctx context.Context, service *drawer.Service) (componentCatalog, error) {
-	cat := componentCatalog{categories: map[int64]drawer.Category{}, names: map[int64]string{}}
-	rows, err := service.Categories(ctx)
+	var cat componentCatalog
+	options, err := service.FilterOptions(ctx, nil)
 	if err != nil {
 		return cat, err
 	}
-	for _, c := range rows {
-		name := c.Name
-		// Quote literal path separators (and quotes) in a single category.
-		if strings.ContainsAny(name, `/"`) {
-			name = strconv.Quote(name)
-		}
-		if c.ParentID != 0 {
-			name = cat.names[c.ParentID] + " / " + name
-		}
-		cat.names[c.ID] = name
-		cat.options = append(cat.options, name)
-		cat.categories[c.ID] = c
+	for _, tag := range options.Tags {
+		cat.tags = append(cat.tags, tag.Name)
 	}
-	options, err := service.FilterOptions(ctx, 0)
-	if err != nil {
-		return cat, err
-	}
+	cat.attributes = options.Attributes
 	seen := map[string]bool{}
 	add := func(pkg string) {
 		key := strings.ToUpper(pkg)
@@ -68,45 +55,72 @@ func componentSummary(c drawer.Component) string {
 	return strings.Join(parts, "  ·  ")
 }
 
+func componentDetails(c drawer.Component) string {
+	var parts []string
+	if len(c.Tags) > 0 {
+		parts = append(parts, strings.Join(c.Tags, " · "))
+	}
+	for _, key := range slices.Sorted(maps.Keys(c.Attributes)) {
+		parts = append(parts, key+" "+c.Attributes[key])
+	}
+	if c.Notes != "" {
+		parts = append(parts, c.Notes)
+	}
+	return strings.Join(parts, "  ·  ")
+}
+
 func sharedNotice(c drawer.Component) {
 	ui.Text(fmt.Sprintf("当前共用于 %d 个格子，修改将同步影响所有位置", len(c.SlotIDs))).
 		Style(s.TextColor(accent), s.Background(tint), s.FontSize(13), s.Padding(10), s.Radius(6))
 }
 
+type attributeRow struct {
+	id         int
+	key, value *ui.Signal[string]
+}
+
 type componentForm struct {
+	attrs                                 *ui.Signal[[]attributeRow]
+	nextID                                int
 	catalog                               *componentCatalog
 	original                              drawer.Component
-	category                              *ui.Signal[int64]
+	tags                                  *ui.Signal[[]string]
+	tagInput                              *ui.Signal[string]
 	primaryValue, model, pkg, lcsc, notes *ui.Signal[string]
-	attrs                                 map[int64]map[string]*ui.Signal[string]
 }
 
 func newComponentForm(catalog *componentCatalog, c drawer.Component) *componentForm {
+	var rows []attributeRow
+	for _, key := range slices.Sorted(maps.Keys(c.Attributes)) {
+		rows = append(rows, attributeRow{len(rows) + 1, ui.NewSignal(key), ui.NewSignal(c.Attributes[key])})
+	}
 	return &componentForm{
+		attrs: ui.NewSignalFunc(rows, slices.Equal[[]attributeRow]), nextID: len(rows) + 1,
 		catalog: catalog, original: c,
-		category: ui.NewSignal(c.CategoryID), primaryValue: ui.NewSignal(c.PrimaryValueRaw),
+		tags: ui.NewSignalFunc(c.Tags, slices.Equal[[]string]), tagInput: ui.NewSignal(""), primaryValue: ui.NewSignal(c.PrimaryValueRaw),
 		model: ui.NewSignal(c.Model), pkg: ui.NewSignal(c.Package), lcsc: ui.NewSignal(c.LCSCCode), notes: ui.NewSignal(c.Notes),
-		attrs: map[int64]map[string]*ui.Signal[string]{},
 	}
 }
 
-func (f *componentForm) draft() drawer.Component {
+func (f *componentForm) draft(warning *ui.Signal[string]) (drawer.Component, bool) {
 	c := f.original
-	c.CategoryID = f.category.Peek()
+	c.Tags = f.tags.Peek()
+	if tag := strings.TrimSpace(f.tagInput.Peek()); tag != "" {
+		c.Tags = append(slices.Clip(c.Tags), tag)
+	}
 	c.PrimaryValueRaw = f.primaryValue.Peek()
 	c.Model = f.model.Peek()
 	c.Package = f.pkg.Peek()
 	c.LCSCCode = f.lcsc.Peek()
 	c.Notes = f.notes.Peek()
 	c.Attributes = map[string]string{}
-	if c.ID != 0 && c.CategoryID == f.original.CategoryID {
-		// A removed template field stays in history when editing visible fields.
-		maps.Copy(c.Attributes, f.original.Attributes)
+	for _, row := range f.attrs.Peek() {
+		if err := c.AddAttribute(row.key.Peek(), row.value.Peek()); err != nil {
+			warning.Set(err.Error())
+			return drawer.Component{}, false
+		}
 	}
-	for k, v := range f.attrs[c.CategoryID] {
-		c.Attributes[k] = v.Peek()
-	}
-	return c
+	return c, true
 }
 
 func specInput(label string, value *ui.Signal[string], options []string, placeholder string) {
@@ -119,16 +133,17 @@ func specInput(label string, value *ui.Signal[string], options []string, placeho
 func (f *componentForm) fields(save func()) ui.Element {
 	var primaryValue ui.Element
 	ui.Column().Style(s.Gap(6)).Children(func() {
-		ui.Text("分类 · 必填")
-		choice := ui.NewSignal(f.catalog.names[f.category.Peek()])
-		ui.Combobox(choice, f.catalog.options).Placeholder("输入或选择分类").Label("分类").Style(inputStyle).OnChange(func() {
-			for id, name := range f.catalog.names {
-				if name == choice.Peek() {
-					f.category.Set(id)
-					return
+		ui.Text("标签")
+		ui.TokenField(f.tags, func() []string {
+			query := strings.ToLower(strings.TrimSpace(f.tagInput.Get()))
+			var matches []string
+			for _, tag := range f.catalog.tags {
+				if strings.Contains(strings.ToLower(tag), query) {
+					matches = append(matches, tag)
 				}
 			}
-		})
+			return matches
+		}).Query(f.tagInput).Label("标签").Placeholder("输入后回车添加").Style(s.MinHeight(34), s.MinWidth(0))
 	})
 	ui.Row().Style(s.Gap(10)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(6)).Children(func() {
@@ -137,28 +152,36 @@ func (f *componentForm) fields(save func()) ui.Element {
 		})
 		specInput("封装", f.pkg, f.catalog.packages, "如 0603")
 	})
-	field("型号", f.model, "与主值至少填写一项")
-	ui.DynamicOn(f.category.Get, func(id int64) {
-		cat := f.catalog.categories[id]
-		if f.attrs[cat.ID] == nil {
-			f.attrs[cat.ID] = map[string]*ui.Signal[string]{}
-			for _, a := range cat.Attributes {
-				initial := ""
-				if cat.ID == f.original.CategoryID {
-					initial = f.original.Attributes[a.Key]
-				}
-				f.attrs[cat.ID][a.Key] = ui.NewSignal(initial)
-			}
-		}
-		for i := 0; i < len(cat.Attributes); i += 2 {
-			ui.Row().Style(s.Gap(10)).Children(func() {
-				for _, a := range cat.Attributes[i:min(i+2, len(cat.Attributes))] {
-					specInput(a.Label, f.attrs[cat.ID][a.Key], a.Presets, "选填")
-				}
-			})
-		}
+	field("型号 / 名称", f.model, "与主值至少填写一项")
+	ui.Row().Style(s.Gap(10)).Children(func() {
+		field("立创编号", f.lcsc, "如 C14663")
+		field("备注", f.notes, "选填")
 	})
-	field("立创编号", f.lcsc, "如 C14663")
-	field("备注", f.notes, "选填")
+	f.attributeEditor()
 	return primaryValue
+}
+
+func (f *componentForm) attributeEditor() {
+	ui.Row().Style(s.Align(s.Center)).Children(func() {
+		ui.Text("扩展参数")
+		ui.Spacer()
+		ui.Button("添加参数").OnClick(func() {
+			row := attributeRow{f.nextID, ui.NewSignal(""), ui.NewSignal("")}
+			f.nextID++
+			f.attrs.Set(append(slices.Clip(f.attrs.Peek()), row))
+		})
+	})
+	keys := slices.Sorted(maps.Keys(f.catalog.attributes))
+	ui.For(f.attrs, func(row attributeRow) int { return row.id }, func(row attributeRow) {
+		n := strconv.Itoa(row.id)
+		ui.Row().Style(s.Gap(6)).Children(func() {
+			ui.Autocomplete(row.key, keys, ui.AutocompleteOptions{OpenOnClick: true}).Placeholder("参数名").Label("参数名 "+n).Style(s.MinWidth(0), s.Grow(1), s.Height(34))
+			ui.Autocomplete(row.value, func() []string {
+				return f.catalog.attributes[strings.TrimSpace(row.key.Get())]
+			}, ui.AutocompleteOptions{OpenOnClick: true}).Placeholder("参数值").Label("参数值 "+n).Style(s.MinWidth(0), s.Grow(1), s.Height(34))
+			ui.Button("移除").Label("移除参数 " + n).Style(s.Height(34)).OnClick(func() {
+				f.attrs.Set(slices.DeleteFunc(slices.Clone(f.attrs.Peek()), func(r attributeRow) bool { return r.id == row.id }))
+			})
+		})
+	})
 }

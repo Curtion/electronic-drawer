@@ -13,10 +13,11 @@ import (
 )
 
 type Box struct {
-	ID         int64
-	Name       string
-	Rows, Cols int
-	Occupied   int
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	Rows     int    `json:"rows"`
+	Cols     int    `json:"cols"`
+	Occupied int    `json:"occupied"`
 }
 
 type Slot struct {
@@ -64,8 +65,14 @@ type BoxGrid struct {
 // Grid reads headers and cells in one PostgreSQL statement so a resize
 // cannot change the number of columns between the two.
 func (s *Service) Grid(ctx context.Context, boxID int64) (BoxGrid, error) {
+	return readGrid(ctx, s.pool, boxID)
+}
+
+func readGrid(ctx context.Context, db interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}, boxID int64) (BoxGrid, error) {
 	var grid BoxGrid
-	rows, err := s.pool.Query(ctx, `
+	rows, err := db.Query(ctx, `
 		SELECT b.name, b.rows, b.cols, s.id, s.box_id, row_index, col_index, quantity, `+componentJSON+`
 		FROM slots s JOIN boxes b ON b.id=s.box_id LEFT JOIN components c ON s.component_id=c.id
 		WHERE box_id=$1 ORDER BY row_index, col_index`, boxID)
@@ -84,27 +91,55 @@ func (s *Service) Grid(ctx context.Context, boxID int64) (BoxGrid, error) {
 	return grid, err
 }
 
+type OccupiedSlots []string
+
+func (coords OccupiedSlots) Error() string {
+	return "以下格子仍有元器件，请先移动或清空格子：" + strings.Join(coords, "、")
+}
+
 // SaveBox creates a box when ID is zero, or renames and resizes it in place.
 func (s *Service) SaveBox(ctx context.Context, box Box) (int64, error) {
-	box.Name = strings.TrimSpace(box.Name)
-	if box.Name == "" {
-		return 0, errors.New("请输入元件盒名称")
-	}
-	if box.Rows < 1 || box.Cols < 1 || box.Rows > math.MaxInt32 || box.Cols > math.MaxInt32 {
-		return 0, errors.New("行数和列数必须为正整数")
-	}
+	return s.SaveBoxPatch(ctx, box.ID, BoxPatch{Name: &box.Name, Rows: &box.Rows, Cols: &box.Cols})
+}
+
+type BoxPatch struct {
+	Name *string `json:"name"`
+	Rows *int    `json:"rows"`
+	Cols *int    `json:"cols"`
+}
+
+// SaveBoxPatch resolves omitted fields under the same inventory lock as the resize.
+func (s *Service) SaveBoxPatch(ctx context.Context, id int64, patch BoxPatch) (int64, error) {
+	box := Box{ID: id}
 	err := s.inventoryTx(ctx, func(tx pgx.Tx) error {
-		var oldRows, oldCols int
+		if id != 0 {
+			err := tx.QueryRow(ctx, `SELECT name,rows,cols FROM boxes WHERE id=$1 FOR UPDATE`, id).Scan(&box.Name, &box.Rows, &box.Cols)
+			if err != nil {
+				return err
+			}
+		}
+		oldRows, oldCols := box.Rows, box.Cols
+		if patch.Name != nil {
+			box.Name = strings.TrimSpace(*patch.Name)
+		}
+		if patch.Rows != nil {
+			box.Rows = *patch.Rows
+		}
+		if patch.Cols != nil {
+			box.Cols = *patch.Cols
+		}
+		if box.Name == "" {
+			return conflict("请输入元件盒名称")
+		}
+		if box.Rows < 1 || box.Cols < 1 || box.Rows > math.MaxInt32 || box.Cols > math.MaxInt32 {
+			return conflict("行数和列数必须为正整数")
+		}
 		var err error
 		if box.ID == 0 {
 			err = tx.QueryRow(ctx, `
 				INSERT INTO boxes (name, rows, cols) VALUES ($1, $2, $3)
 				RETURNING id`, box.Name, box.Rows, box.Cols).Scan(&box.ID)
 		} else {
-			err = tx.QueryRow(ctx, `SELECT rows, cols FROM boxes WHERE id=$1 FOR UPDATE`, box.ID).Scan(&oldRows, &oldCols)
-			if err != nil {
-				return err
-			}
 			_, err = tx.Exec(ctx, `
 				UPDATE boxes SET name=$2, rows=$3, cols=$4, updated_at=now()
 				WHERE id=$1`, box.ID, box.Name, box.Rows, box.Cols)
@@ -129,7 +164,7 @@ func (s *Service) SaveBox(ctx context.Context, box Box) (int64, error) {
 				return err
 			}
 			if len(coords) > 0 {
-				return conflict("以下格子仍有元器件，请先移动或清空格子：" + strings.Join(coords, "、"))
+				return OccupiedSlots(coords)
 			}
 			_, err = tx.Exec(ctx, `
 				DELETE FROM slots
@@ -150,14 +185,14 @@ func (s *Service) SaveBox(ctx context.Context, box Box) (int64, error) {
 	})
 	if err != nil {
 		var pg *pgconn.PgError
-		var occupied conflict
+		var occupied OccupiedSlots
 		switch {
-		case errors.As(err, &occupied):
+		case IsConflict(err), errors.As(err, &occupied):
 			return 0, err
 		case errors.As(err, &pg) && pg.Code == "23505" && pg.ConstraintName == "boxes_name_key":
-			return 0, errors.New("元件盒名称已存在，请换一个名称")
+			return 0, conflict("元件盒名称已存在，请换一个名称")
 		case errors.Is(err, pgx.ErrNoRows):
-			return 0, errors.New("元件盒已被删除，请刷新列表")
+			return 0, conflict("元件盒已被删除，请刷新列表")
 		default:
 			return 0, errors.New("无法保存元件盒，请检查网络后重试")
 		}

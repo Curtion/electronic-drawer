@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -31,24 +33,19 @@ func searchScreen(t *testing.T) (screen, *drawer.Service, drawer.Slot) {
 	}
 	slots := makeBox("常用", 1, 4)
 	spare := makeBox("备用", 27, 18)
-	cats, err := service.Categories(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var cap int64
-	for _, cat := range cats {
-		if cat.Name == "贴片陶瓷电容" {
-			cap = cat.ID
-		}
-	}
 	for i, part := range []struct{ value, pkg, voltage, dielectric string }{
 		{"100nF", "0603", "50V", "X7R"},
 		{"100nF", "0603", "25V", "X7R"},
 		{"100nF", "0402", "50V", "X7R"},
 		{"4.7uF", "0603", "50V", "X5R"},
 	} {
-		c := drawer.Component{CategoryID: cap, PrimaryValueRaw: part.value, Package: part.pkg,
-			Attributes: map[string]string{"voltage": part.voltage, "dielectric": part.dielectric}}
+		c := drawer.Component{Tags: []string{"电容", "贴片"}, PrimaryValueRaw: part.value, Package: part.pkg,
+			Attributes: map[string]string{"耐压": part.voltage, "介质": part.dielectric}}
+		if i == 2 {
+			c.Tags = []string{"电容"}
+			c.Attributes["颜色"] = "棕"
+			c.Attributes["介质"] = "C0G"
+		}
 		if i == 0 {
 			c.LCSCCode = "C14663"
 			c.Model = "CL10B104KB8NNNC"
@@ -75,6 +72,33 @@ func searchScreen(t *testing.T) (screen, *drawer.Service, drawer.Slot) {
 	return s, service, bound[0]
 }
 
+func TestExternalWritesPreserveTheRangeDraftWhenDimensionsBecomeMixed(t *testing.T) {
+	s, db, _ := searchScreen(t)
+	boxes, err := db.Boxes(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.click("AI 接入")
+	endpoint := fmt.Sprintf("%s/api/boxes/%d/slots/batch", s.apiAddress(), boxes[1].ID)
+	s.click("检索与筛选")
+	s.expect("主值区间 · 容值")
+	s.fill("主值下限", "125nF")
+	s.expect("找到 1 项")
+	postInventory(t, endpoint, `{"items":[{"coord":"A1","component":{"primary_value_raw":"4k7"}}]}`)
+	s.Advance(4 * time.Second)
+	for deadline := time.Now().Add(500 * time.Millisecond); time.Now().Before(deadline); {
+		s.Frame()
+		field, ok := s.AccessByRole(ui.RoleTextField, "主值下限")
+		if !ok || !s.Focused("主值下限") || field.Value != "125nF" {
+			t.Fatal("外部入库和定时刷新不应打断区间输入")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	s.click("清空筛选")
+	s.expect("4k7", "找到 5 项")
+	s.leave("主值下限")
+}
+
 func TestSearchFollowsRemoteLocationsOnFocusAndWhileActive(t *testing.T) {
 	s, db, first := searchScreen(t)
 	s.fill("全局搜索", "C14663")
@@ -96,15 +120,16 @@ func TestSearchFollowsRemoteLocationsOnFocusAndWhileActive(t *testing.T) {
 	}
 }
 
-func TestSearchCombinesCategoryFiltersAndEquivalentValueThenHighlightsDistantSlot(t *testing.T) {
+func TestSearchCombinesTagsFiltersAndEquivalentValueThenHighlightsDistantSlot(t *testing.T) {
 	s, _, _ := searchScreen(t)
-	s.click("大类")
+	s.expect("标签", "耐压 50V", "介质 X7R", "封装 0603", "封装 0402")
+	s.click("标签")
 	s.click("电容")
-	s.click("子类")
-	s.click("贴片陶瓷电容")
-	s.expect("耐压 50V", "介质 X7R", "封装 0603")
-	s.click("封装 0603")
+	s.click("贴片")
+	s.Key(0, ui.KeyEscape)
 	s.expect("找到 3 项")
+	s.leave("封装 0402")
+	s.click("封装 0603")
 	s.click("耐压 50V")
 	s.expect("找到 2 项")
 	s.click("介质 X5R")
@@ -112,7 +137,7 @@ func TestSearchCombinesCategoryFiltersAndEquivalentValueThenHighlightsDistantSlo
 	s.fill("全局搜索", "0.1uF")
 	s.expect("没有匹配的元器件")
 	s.click("介质 X7R")
-	s.expect("找到 1 项", "100nF", "0603", "CL10B104KB8NNNC", "C14663", "常用 · A1", "备用 · AA18", "×12")
+	s.expect("找到 1 项", "电容 · 贴片", "100nF", "0603", "CL10B104KB8NNNC", "C14663", "常用 · A1", "备用 · AA18", "×12")
 	s.leave("常用 · A2")
 	s.click("备用 · AA18")
 	s.expect("已选格子 AA18")
@@ -124,10 +149,34 @@ func TestSearchCombinesCategoryFiltersAndEquivalentValueThenHighlightsDistantSlo
 	s.expect("更新数量", "C14663")
 }
 
+func TestSearchRetainsCheckedValuesWhenTagSelectionChangesAvailableFilters(t *testing.T) {
+	s, _, _ := searchScreen(t)
+	s.Resize(1120, 880)
+	s.expect("封装 0402", "颜色 棕", "介质 C0G")
+	s.click("封装 0402")
+	s.click("颜色 棕")
+	s.expect("找到 1 项", "常用 · A3")
+	s.click("标签")
+	s.click("贴片")
+	s.Key(0, ui.KeyEscape)
+	s.expect("没有匹配的元器件")
+	s.leave("介质 C0G")
+	if !s.Checked("封装 0402") || !s.Checked("颜色 棕") {
+		t.Fatal("切换标签后应保留已勾选的封装、参数名和取值")
+	}
+	s.click("颜色 棕")
+	s.click("封装 0402")
+	s.expect("找到 3 项")
+	s.leave("颜色 棕")
+	s.leave("封装 0402")
+}
+
 func TestSearchCanCorrectAnInvalidRangeAndResetAllFilters(t *testing.T) {
 	s, _, _ := searchScreen(t)
-	s.click("大类")
+	s.expect("自动", "主值区间 · 容值", "封装 0402")
+	s.click("标签")
 	s.click("电容")
+	s.Key(0, ui.KeyEscape)
 	s.click("主值排序")
 	s.click("主值升序")
 	s.expect("主值升序")
@@ -141,10 +190,75 @@ func TestSearchCanCorrectAnInvalidRangeAndResetAllFilters(t *testing.T) {
 	s.expect("没有匹配的元器件")
 	s.fill("全局搜索", "0.1uF")
 	s.click("清空筛选")
-	s.expect("全部大类", "找到 4 项")
-	if s.Checked("封装 0402") || s.HasText("主值上限") || s.HasText("0.1uF") {
+	s.expect("全部标签", "自动", "默认排序", "找到 4 项")
+	if s.Checked("封装 0402") || s.HasText("4u7") || s.HasText("0.1uF") {
 		t.Fatal("清空筛选仍留有旧条件")
 	}
+}
+
+func TestSearchManualRangeAndSortThenAutoUnlocksOnlyComparableMatches(t *testing.T) {
+	s, db, first := searchScreen(t)
+	slots, err := db.Slots(t.Context(), first.BoxID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bead := *slots[1].Component
+	bead.Tags = []string{"磁珠", "滤波"}
+	bead.PrimaryValueRaw = "600Ω"
+	if err := db.UpdateComponent(t.Context(), bead); err != nil {
+		t.Fatal(err)
+	}
+	s.click("刷新")
+	s.expect("600Ω")
+	if s.HasText("主值排序") || s.HasText("主值下限") {
+		t.Fatal("自动模式不应比较电容和磁珠的主值")
+	}
+	s.click("主值量纲")
+	s.click("容值")
+	s.expect("主值区间 · 容值")
+	s.fill("主值下限", "0.1uF")
+	s.expect("找到 3 项")
+	s.click("主值排序")
+	s.click("主值升序")
+	firstResult := func(label string) {
+		t.Helper()
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			for _, text := range s.Texts() {
+				if strings.HasPrefix(text, "常用 · ") {
+					if text == label {
+						return
+					}
+					break
+				}
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("首个结果应为 %s，界面为 %q", label, s.Texts())
+			}
+			s.Frame()
+		}
+	}
+	firstResult("常用 · A3")
+	s.click("主值排序")
+	s.click("主值降序")
+	firstResult("常用 · A4")
+	s.click("主值量纲")
+	s.click("自动")
+	s.expect("找到 4 项")
+	s.leave("主值排序")
+	s.fill("全局搜索", "磁珠")
+	s.expect("主值区间 · 阻值", "找到 1 项")
+	s.fill("主值上限", "599Ω")
+	s.expect("没有匹配的元器件")
+	s.fill("全局搜索", "电容")
+	s.expect("主值区间 · 容值", "找到 3 项")
+	s.leave("599Ω")
+	s.fill("主值下限", "4u7")
+	s.expect("找到 1 项")
+	s.fill("全局搜索", "")
+	s.expect("找到 4 项")
+	s.leave("主值上限")
+	s.leave("主值排序")
 }
 
 func TestSearchIncludesHistoryOnRequestAndRejectsStaleLocations(t *testing.T) {

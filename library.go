@@ -11,7 +11,7 @@ import (
 
 type libraryPage struct {
 	service *drawer.Service
-	results *ui.Async[[]drawer.SearchResult]
+	results *ui.Async[drawer.SearchResults]
 	job     *task
 	edit    *ui.Signal[*componentForm]
 	remove  *ui.Signal[*drawer.SearchResult]
@@ -20,38 +20,32 @@ type libraryPage struct {
 
 func (a *app) library() {
 	words, stock := ui.NewSignal(""), ui.NewSignal(0)
-	categories, results := a.lookup(func() drawer.SearchQuery {
+	results := searchComponents(a.service, func() drawer.SearchQuery {
 		return drawer.SearchQuery{Keywords: words.Get()}
 	})
-	cats, matches := liveData(categories), liveData(results)
 	p := &libraryPage{service: a.service, results: results, job: newTask(), edit: ui.NewSignal[*componentForm](nil),
 		remove: ui.NewSignal[*drawer.SearchResult](nil), message: ui.NewSignal("")}
+	ready := func() bool { return p.edit.Get() == nil && p.remove.Get() == nil && !p.job.busy.Get() }
+	matches := liveData(results, ready)
+	a.onHTTPWrite(ready, func() { ui.RefreshCoalesced(results) })
 	ui.Column().Style(pageStyle).Children(func() {
 		ui.Row().Style(s.Gap(16)).Children(func() {
 			ui.Text("元器件库").Style(heading)
-			ui.SearchField(words).Placeholder("搜索型号、封装、主值或立创编号，多个词用空格分隔").Label("搜索元器件库").Style(s.Grow(1), s.MinWidth(0), s.Height(36))
-			ui.Button("刷新").Style(s.Height(34)).Disabled(p.job.busy).OnClick(func() { p.message.Set(""); ui.Refresh(categories); ui.Refresh(results) })
+			ui.SearchField(words).Placeholder("搜索型号 / 名称、封装、主值或立创编号，多个词用空格分隔").Label("搜索元器件库").Style(s.Grow(1), s.MinWidth(0), s.Height(36))
+			ui.Button("刷新").Style(s.Height(34)).Disabled(p.job.busy).OnClick(func() { p.message.Set(""); ui.Refresh(results) })
 		})
 		ui.Row().Children(func() {
 			ui.Segmented(stock, "全部", "仅在盒", "仅 0 格未入盒").Label("在盒状态")
 		})
 		ui.Show(func() bool { return p.message.Get() != "" }, func() { ui.Text(p.message).Style(s.TextColor(s.Palette.Danger)) })
 		ui.Dynamic(func() {
-			if categories.Err() != nil {
-				ui.Text("无法读取分类，请检查网络后刷新").Style(s.TextColor(s.Palette.Danger))
-				return
-			}
 			if err := results.Err(); err != nil {
 				ui.Text(err.Error()).Style(s.TextColor(s.Palette.Danger))
 				return
 			}
-			byID := map[int64]drawer.Category{}
-			for _, c := range cats.Get() {
-				byID[c.ID] = c
-			}
 			scope := stock.Get()
 			var rows []drawer.SearchResult
-			for _, row := range matches.Get() {
+			for _, row := range matches.Get().Rows {
 				inBox := len(row.Locations) > 0
 				if scope == 0 || (scope == 1) == inBox {
 					rows = append(rows, row)
@@ -64,7 +58,7 @@ func (a *app) library() {
 			}
 			ui.ScrollView().Style(s.MinHeight(0), s.Gap(10)).Children(func() {
 				for _, row := range rows {
-					a.resultCard(row, byID[row.CategoryID], func() {
+					a.resultCard(row, func() {
 						ui.Button("编辑").Disabled(p.job.busy).OnClick(func() { p.startEdit(row.Component) })
 						ui.Button("删除").Style(s.TextColor(s.Palette.Danger)).Disabled(p.job.busy).OnClick(func() { p.remove.Set(&row) })
 					})
@@ -82,7 +76,7 @@ func (p *libraryPage) startEdit(c drawer.Component) {
 		return loadComponentCatalog(ctx, p.service)
 	}, func(catalog componentCatalog, err error) {
 		if err != nil {
-			p.message.Set("无法读取分类与封装，请检查网络后重试")
+			p.message.Set("无法读取标签与参数，请检查网络后重试")
 			return
 		}
 		p.edit.Set(newComponentForm(&catalog, c))
@@ -97,7 +91,10 @@ func (p *libraryPage) editor(f *componentForm, panel ui.Element) {
 	}
 	warning := ui.NewSignal("")
 	save := func() {
-		draft := f.draft()
+		draft, ok := f.draft(warning)
+		if !ok {
+			return
+		}
 		warning.Set("")
 		run(p.job, func(ctx context.Context) (struct{}, error) {
 			return struct{}{}, p.service.UpdateComponent(ctx, draft)

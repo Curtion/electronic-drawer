@@ -28,14 +28,10 @@ func occupiedPair(t *testing.T, s *drawer.Service) (drawer.Slot, drawer.Slot) {
 	ctx := t.Context()
 	first := testSlots(t, s, drawer.Box{Name: "电阻", Rows: 1, Cols: 1})[0]
 	second := testSlots(t, s, drawer.Box{Name: "电容", Rows: 1, Cols: 1})[0]
-	cat, err := s.CreateCategory(ctx, 0, "无源器件", "")
-	if err != nil {
+	if err := s.CreateAndPlace(ctx, first, drawer.Component{PrimaryValueRaw: "10k"}, nil, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.CreateAndPlace(ctx, first, drawer.Component{CategoryID: cat, PrimaryValueRaw: "10k"}, nil, false); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.CreateAndPlace(ctx, second, drawer.Component{CategoryID: cat, PrimaryValueRaw: "100nF"}, new(7), false); err != nil {
+	if err := s.CreateAndPlace(ctx, second, drawer.Component{PrimaryValueRaw: "100nF"}, new(7), false); err != nil {
 		t.Fatal(err)
 	}
 	return readSlot(t, s, first), readSlot(t, s, second)
@@ -71,11 +67,7 @@ func TestMovingToEmptySlotChecksSourceAndPreservesZeroQuantity(t *testing.T) {
 	dsn := testdb.New(t)
 	a, b := openDrawer(t, dsn), openDrawer(t, dsn)
 	slots := testSlots(t, a, drawer.Box{Name: "芯片", Rows: 1, Cols: 2})
-	cat, err := a.CreateCategory(ctx, 0, "主控", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := a.CreateAndPlace(ctx, slots[0], drawer.Component{CategoryID: cat, Model: "STM32"}, new(0), false); err != nil {
+	if err := a.CreateAndPlace(ctx, slots[0], drawer.Component{Model: "STM32"}, new(0), false); err != nil {
 		t.Fatal(err)
 	}
 	from := readSlot(t, b, slots[0])

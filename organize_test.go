@@ -36,34 +36,38 @@ func TestMoveGridUsesTheLatestColumnsWhenAnotherDeviceExpandsTheBox(t *testing.T
 func TestContinuousEntrySkipsOccupiedSlotsAndKeepsOnlySeriesFields(t *testing.T) {
 	s := boxScreen(t)
 	s.click("格子 A8")
-	s.category("贴片电阻")
+	s.tag("电阻")
 	s.fill("主值", "1k")
 	s.click("保存到格子")
 	s.expect("1 / 48")
 
 	s.click("格子 A7")
-	s.category("贴片电阻")
+	s.tag("电阻")
+	s.tag("贴片")
 	s.fill("主值", "4k7")
 	s.fill("封装", "0603")
-	s.fill("精度", "1%")
-	s.fill("功率", "1/4W")
-	s.fill("型号", "R4700")
+	s.attribute(1, "精度", "1%")
+	s.attribute(2, "功率", "1/4W")
+	s.fill("型号 / 名称", "R4700")
 	s.fill("立创编号", "C123")
 	s.fill("备注", "上拉")
 	s.fill("数量", "30")
 	s.click("保存并继续录下一格")
 	s.click("保存到格子")
-	s.expect("已选格子 B1", "贴片电阻", "×30")
+	s.expect("已选格子 B1", "×30")
+	if !s.HasExactText("电阻") || !s.HasExactText("贴片") {
+		t.Fatal("应沿用两个标签")
+	}
 	if !s.Checked("格子 B1") || !s.Focused("主值") || !s.Checked("保存并继续录下一格") {
 		t.Fatal("应跳到 B1 并聚焦主值，继续录入")
 	}
-	for label, want := range map[string]string{"封装": "0603", "精度": "1%", "功率": "1/4W"} {
+	for label, want := range map[string]string{"封装": "0603", "参数名 1": "功率", "参数值 1": "1/4W", "参数名 2": "精度", "参数值 2": "1%"} {
 		field, ok := s.AccessByRole(ui.RoleComboBox, label)
 		if !ok || field.Value != want {
 			t.Fatalf("%s 应为 %q，得到 %q", label, want, field.Value)
 		}
 	}
-	for _, label := range []string{"主值", "型号", "立创编号", "备注", "数量"} {
+	for _, label := range []string{"主值", "型号 / 名称", "立创编号", "备注", "数量"} {
 		field, ok := s.AccessByRole(ui.RoleTextField, label)
 		if !ok || field.Value != "" {
 			t.Fatalf("%s 应留空，得到 %q", label, field.Value)
@@ -73,7 +77,7 @@ func TestContinuousEntrySkipsOccupiedSlotsAndKeepsOnlySeriesFields(t *testing.T)
 	s.Key(0, ui.KeyEnter)
 	s.expect("已选格子 B2", "10k")
 	s.click("格子 B1")
-	s.expect("10k  ·  0603", "1%", "1/4W")
+	s.expect("10k  ·  0603", "1%", "1/4W", "电阻 · 贴片")
 }
 
 func TestContinuousEntryWrapsValidatesAndStopsWhenTheBoxIsFull(t *testing.T) {
@@ -85,25 +89,25 @@ func TestContinuousEntryWrapsValidatesAndStopsWhenTheBoxIsFull(t *testing.T) {
 	s.newBox("电容", "1", "3")
 	s.expect("0 / 3")
 	s.click("格子 A3")
-	s.category("贴片陶瓷电容")
+	s.tag("电容")
 	s.fill("主值", "100nF")
 	s.fill("封装", "0603")
-	s.fill("介质", "X7R")
+	s.attribute(1, "介质", "X7R")
 	s.click("保存并继续录下一格")
 	s.click("保存到格子")
 	s.expect("已选格子 A1")
 	s.Key(0, ui.KeyEnter)
-	s.expect("请填写型号或主值", "已选格子 A1")
+	s.expect("请填写型号 / 名称或主值", "已选格子 A1")
 	s.Type("0.1uF")
 	s.Key(0, ui.KeyEnter)
 	s.expect("已有相似元器件", "100nF  ·  0603")
 	s.click("复用此项")
 	s.expect("已选格子 A2", "X7R")
-	s.Type("100n")
+	s.Type("0.1μF")
 	s.Key(0, ui.KeyEnter)
 	s.expect("已有相似元器件", "2 格在盒")
 	s.click("仍然新建")
-	s.expect("本盒已录满", "3 / 3", "0 / 2", "100n  ·  0603")
+	s.expect("本盒已录满", "3 / 3", "0 / 2", "0.1μF  ·  0603")
 	if s.HasText("保存并继续录下一格") || !s.Checked("格子 A2") {
 		t.Fatal("录满后应退出连续录入并选中最后保存的格子")
 	}
@@ -112,10 +116,10 @@ func TestContinuousEntryWrapsValidatesAndStopsWhenTheBoxIsFull(t *testing.T) {
 func TestContinuousEntryCanStartFromAnExistingComponentAndBeTurnedOff(t *testing.T) {
 	s := boxScreen(t)
 	s.click("格子 A1")
-	s.category("贴片电阻")
+	s.tag("电阻")
 	s.fill("主值", "1k")
 	s.fill("封装", "0402")
-	s.fill("精度", "1%")
+	s.attribute(1, "精度", "1%")
 	s.click("保存到格子")
 	s.expect("1 / 48")
 	s.click("格子 A2")
@@ -123,7 +127,7 @@ func TestContinuousEntryCanStartFromAnExistingComponentAndBeTurnedOff(t *testing
 	s.click("保存并继续录下一格")
 	s.expect("复用此项")
 	s.click("复用此项")
-	s.expect("已选格子 A3", "1%", "贴片电阻")
+	s.expect("已选格子 A3", "1%", "电阻")
 	s.Type("20k")
 	s.click("保存并继续录下一格")
 	s.click("保存到格子")
@@ -139,7 +143,7 @@ func TestMovingToAnotherBoxRefreshesBothCountsAndSelectsTheDestination(t *testin
 	s.newBox("常用", "1", "2")
 	s.expect("0 / 2")
 	s.click("格子 A1")
-	s.category("贴片电阻")
+	s.tag("电阻")
 	s.fill("主值", "10k")
 	s.fill("封装", "0603")
 	s.fill("数量", "32")
@@ -173,7 +177,7 @@ func TestSwappingAcrossBoxesShowsBothSummariesAndWaitsForConfirmation(t *testing
 	s.newBox("备件", "2", "2")
 	s.expect("0 / 4")
 	s.click("格子 B2")
-	s.category("贴片电阻")
+	s.tag("电阻")
 	s.fill("主值", "4k7")
 	s.fill("封装", "0805")
 	s.fill("数量", "42")
@@ -182,7 +186,7 @@ func TestSwappingAcrossBoxesShowsBothSummariesAndWaitsForConfirmation(t *testing
 	s.newBox("工作台", "1", "2")
 	s.expect("0 / 2")
 	s.click("格子 A1")
-	s.category("贴片陶瓷电容")
+	s.tag("电容")
 	s.fill("主值", "100nF")
 	s.fill("封装", "0603")
 	s.fill("数量", "0")
