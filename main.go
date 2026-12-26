@@ -143,11 +143,14 @@ func main() {
 	mygo.App.SetLanguages("zh-Hans")
 	mygo.App.WhenReady(func() {
 		a := newApp("")
-		mygo.NewWindow(mygo.WindowOptions{
+		window := mygo.NewWindow(mygo.WindowOptions{
 			Title: "电子元件盒 · Electronic Drawer",
 			Width: 1320, Height: 840, MinWidth: 1000, MinHeight: 660,
 			StateKey: "main", Content: ui.View(a.view),
 		})
+		if err := window.SetIcon(appIconPNG); err != nil {
+			log.Printf("设置窗口图标失败：%v", err)
+		}
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)

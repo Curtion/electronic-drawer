@@ -1,6 +1,8 @@
 package main
 
 import (
+	_ "embed"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -48,13 +50,22 @@ func closeButton(disabled func() bool, onClick func()) ui.Element {
 	})
 }
 
-var logo = ui.MustParseSVG([]byte(`<svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="6" y="6" width="20" height="20" rx="4"/><path d="M11 2v4m5-4v4m5-4v4M11 26v4m5-4v4m5-4v4M2 11h4m-4 5h4m-4 5h4M26 11h4m-4 5h4m-4 5h4M12 12h8m-8 4h8m-8 4h8"/></g></svg>`))
+//go:embed resources/icon.png
+var appIconPNG []byte
+
+const logoSize = 32
+
+var logo = func() *ui.Bitmap {
+	bitmap, err := ui.DecodeBitmapScaled(appIconPNG, logoSize*4)
+	if err != nil {
+		panic(err)
+	}
+	return bitmap
+}()
 
 func brand() {
 	ui.Row().Style(s.Gap(9), s.Align(s.Center)).Children(func() {
-		ui.Box().Style(s.Background(s.Hex("#0a6e62")), s.Radius(8), s.Padding(5)).Children(func() {
-			ui.Icon(logo).Style(s.Width(22), s.Height(22), s.TextColor(s.Hex("#ffffff")))
-		})
+		ui.Image(logo).Style(s.Width(logoSize), s.Height(logoSize), s.NoShrink(true))
 		ui.Column().Style(s.Gap(1)).Children(func() {
 			ui.Text("电子元件盒").Style(s.FontSize(15), s.FontWeight(s.Bold))
 			ui.Text("Electronic Drawer").Style(muted, s.FontSize(11))
