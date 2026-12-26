@@ -140,13 +140,21 @@ func TestSearchCombinesTagsFiltersAndEquivalentValueThenHighlightsDistantSlot(t 
 	s.expect("找到 1 项", "电容 · 贴片", "100nF", "0603", "CL10B104KB8NNNC", "C14663", "常用 · A1", "备用 · AA18", "×12")
 	s.leave("常用 · A2")
 	s.click("备用 · AA18")
-	s.expect("格子 AA18", "查看详情")
+	s.expect("格子 AA18")
+	if s.HasText("查看详情") {
+		t.Fatal("跳转定位不应显示冗余的底部操作栏")
+	}
 	cell, ok := s.AccessByRole(ui.RoleButton, "格子 AA18")
 	if !s.Checked("备用") || !s.Checked("格子 AA18") || !ok || cell.Offscreen || cell.Bounds != cell.UnclippedBounds {
 		t.Fatalf("没有滚动并高亮备用元件盒中的 AA18，%+v / %+v", cell.Bounds, cell.UnclippedBounds)
 	}
 	s.click("格子 AA18")
 	s.expect("更新数量", "C14663")
+	s.Key(0, ui.KeyEscape)
+	s.leave("更新数量")
+	if s.Checked("格子 AA18") {
+		t.Fatal("查看并关闭定位格子弹窗后不应保留高亮")
+	}
 }
 
 func TestSearchRetainsCheckedValuesWhenTagSelectionChangesAvailableFilters(t *testing.T) {

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"math"
 	"testing"
 	"time"
@@ -35,36 +34,6 @@ func TestDeleteConfirmationExpiresWhenAnotherDeviceRenamesOrResizesTheBox(t *tes
 	s.expect("已改名", "4 / 8")
 }
 
-func TestLongComponentPreviewKeepsTheSelectedCoordinateOnOneLine(t *testing.T) {
-	s, db, first := searchScreen(t)
-	ctx := t.Context()
-	if _, err := db.SaveBox(ctx, drawer.Box{ID: first.BoxID, Name: "常用", Rows: 6, Cols: 8}); err != nil {
-		t.Fatal(err)
-	}
-	slots, err := db.Slots(ctx, first.BoxID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := *slots[0].Component
-	for i := 1; i <= 12; i++ {
-		c.Attributes[fmt.Sprintf("规格%02d", i)] = fmt.Sprintf("%dW", i)
-	}
-	if err := db.UpdateComponent(ctx, c); err != nil {
-		t.Fatal(err)
-	}
-	s.click("元件盒")
-	s.expect("格子 F8")
-	s.click("格子 A1")
-	s.expect("格子详情")
-	s.Key(0, ui.KeyEscape)
-	s.expect("查看详情")
-	s.Frame()
-	label, ok := s.AccessByRole(ui.RoleText, "A1")
-	if !ok || label.Offscreen || label.UnclippedBounds.H > 28 {
-		t.Fatalf("坐标应完整显示在预览行内，实际为 %+v", label.UnclippedBounds)
-	}
-}
-
 func TestBoxRefreshKeepsAnUnsubmittedDraftAndCatchesUpAfterClosing(t *testing.T) {
 	s, db, first := searchScreen(t)
 	s.click("元件盒")
@@ -84,8 +53,8 @@ func TestBoxRefreshKeepsAnUnsubmittedDraftAndCatchesUpAfterClosing(t *testing.T)
 	s.click("取消")
 	s.click("关闭")
 	s.expect("格子 A5", "4 / 5")
-	if !s.Checked("格子 A1") {
-		t.Fatal("刷新改变了原有的格子选择")
+	if s.Checked("格子 A1") {
+		t.Fatal("关闭弹窗后不应保留格子选中状态")
 	}
 }
 
@@ -148,7 +117,13 @@ func TestLongModelKeepsFirstColumnClearOfRowHeader(t *testing.T) {
 		{Row: 1, Col: 2, Component: &drawer.Component{Model: "SN74LVC8T245PWR"}},
 	}}
 	tt := ui.NewTester(func() {
-		p := boxPage{job: newTask(), selected: ui.NewSignal(&v.slots[1]), inspecting: ui.NewSignal(slotEntry{})}
+		p := boxPage{
+			job:        newTask(),
+			located:    ui.NewSignal(&v.slots[1]),
+			inspecting: ui.NewSignal(slotEntry{}),
+			moving:     ui.NewSignal[*drawer.Slot](nil),
+			clearing:   ui.NewSignal[*drawer.Slot](nil),
+		}
 		p.slotGrid(v, "", func(*drawer.Slot) {})
 	}, 200, 100)
 	defer tt.Close()
@@ -156,11 +131,11 @@ func TestLongModelKeepsFirstColumnClearOfRowHeader(t *testing.T) {
 	grid, ok := tt.Find("元件盒网格")
 	first, found := tt.Find("格子 A1")
 	if !ok || !found || first.X-grid.X < 32+6 {
-		t.Fatalf("选中 A2 后，A1 应保留行标和间距：grid=%+v A1=%+v", grid, first)
+		t.Fatalf("定位 A2 后，A1 应保留行标和间距：grid=%+v A1=%+v", grid, first)
 	}
 }
 
-func TestBoxGridHeadersAndSelectionFollowThePhysicalBox(t *testing.T) {
+func TestBoxGridHeadersAndClosingSlotDialogsLeaveNoSelection(t *testing.T) {
 	s := workspace(t)
 	s.click("元件盒")
 	s.expectEmptyBoxes()
@@ -175,15 +150,52 @@ func TestBoxGridHeadersAndSelectionFollowThePhysicalBox(t *testing.T) {
 	s.expect("保存到格子")
 	s.Key(0, ui.KeyEscape)
 	s.leave("保存到格子")
-	if !s.Checked("格子 A1") {
-		t.Fatal("未选中格子 A1")
+	if s.Checked("格子 A1") || s.HasText("录入元器件") || s.HasText("查看详情") {
+		t.Fatal("关闭空格子弹窗后不应保留选中状态或底部操作栏")
+	}
+	s.click("格子 A1")
+	s.fill("主值", "10k")
+	s.click("保存到格子")
+	s.expect("1 / 48", "10k")
+	if s.Checked("格子 A1") || s.HasText("查看详情") {
+		t.Fatal("保存后不应保留格子选中状态")
+	}
+	s.click("格子 A1")
+	s.expect("格子详情")
+	s.Key(0, ui.KeyEscape)
+	s.leave("格子详情")
+	if s.Checked("格子 A1") {
+		t.Fatal("关闭详情弹窗后不应保留格子选中状态")
+	}
+	s.rightClick("格子 A1")
+	s.click("移动 / 互换")
+	s.expect("目标元件盒")
+	s.click("取消")
+	s.leave("目标元件盒")
+	if s.Checked("格子 A1") {
+		t.Fatal("取消移动后不应保留格子选中状态")
+	}
+	s.rightClick("格子 A1")
+	s.click("清空格子")
+	s.expect("确认清空")
+	s.click("取消")
+	s.leave("确认清空")
+	if s.Checked("格子 A1") {
+		t.Fatal("取消清空后不应保留格子选中状态")
+	}
+	s.rightClick("格子 A1")
+	s.click("清空格子")
+	s.click("确认清空")
+	s.expect("0 / 48")
+	if s.Checked("格子 A1") {
+		t.Fatal("清空格子后不应保留选中状态")
 	}
 	s.click("格子 F8")
 	s.expect("保存到格子")
 	s.Key(0, ui.KeyEscape)
 	s.leave("保存到格子")
-	if s.Checked("格子 A1") || !s.Checked("格子 F8") {
-		t.Fatal("高亮没有跟随选中的格子")
+	if s.Checked("格子 A1") || s.Checked("格子 F8") {
+		t.Fatal("关闭弹窗后不应高亮任何格子")
 	}
 }
 
@@ -218,18 +230,17 @@ func TestEditingBoxCanGrowPastZAndTrimBackToOneSlot(t *testing.T) {
 	s.Key(0, ui.KeyEscape)
 	s.leave("保存到格子")
 	cell, ok := s.AccessByRole(ui.RoleButton, "格子 AA12")
-	if !ok || !fullyVisible(cell) {
-		t.Fatalf("滚动后 AA12 没有完全显示：%+v / %+v", cell.Bounds, cell.UnclippedBounds)
+	if !ok || !fullyVisible(cell) || s.Checked("格子 AA12") {
+		t.Fatalf("关闭弹窗后 AA12 应可见且无选中态：%+v / %+v", cell.Bounds, cell.UnclippedBounds)
 	}
 	s.rightClick("贴片电阻")
 	s.click("编辑元件盒")
 	s.fill("行数", "28")
 	s.fill("列数", "13")
 	s.click("保存元件盒")
-	s.expect("格子 AB13")
-	cell, ok = s.AccessByRole(ui.RoleButton, "格子 AA12")
-	if !ok || !s.Checked("格子 AA12") || !fullyVisible(cell) {
-		t.Fatal("扩容后没有滚动到原有的选中格子")
+	s.expect("28×13", "0 / 364", "格子 AB13")
+	if s.Checked("格子 AA12") {
+		t.Fatal("扩容后不应残留旧的格子选中状态")
 	}
 	s.rightClick("贴片电阻")
 	s.click("编辑元件盒")

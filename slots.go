@@ -379,6 +379,10 @@ func (e *slotModal) save(action func(context.Context) error) {
 			e.warning.Set(err.Error())
 			return
 		}
-		e.page.reload(e.slot.BoxID, e.slot.ID, e.continuous.Peek())
+		if e.continuous.Peek() {
+			e.page.reload(e.slot.BoxID, e.slot.ID, true)
+		} else {
+			e.page.load(e.slot.BoxID, 0)
+		}
 	})
 }

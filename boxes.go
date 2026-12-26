@@ -30,7 +30,8 @@ type deleteBoxTarget struct {
 }
 
 type boxPage struct {
-	target boxTarget
+	target   boxTarget
+	scrollTo int64
 
 	service    *drawer.Service
 	openURL    func(string)
@@ -41,8 +42,12 @@ type boxPage struct {
 	clearing   *ui.Signal[*drawer.Slot]
 	moving     *ui.Signal[*drawer.Slot]
 	message    *ui.Signal[string]
-	selected   *ui.Signal[*drawer.Slot]
+	located    *ui.Signal[*drawer.Slot]
 	inspecting *ui.Signal[slotEntry]
+}
+
+func sameSlot(a, b *drawer.Slot) bool {
+	return a != nil && b != nil && a.BoxID == b.BoxID && a.Row == b.Row && a.Col == b.Col
 }
 
 var boxGlyph = icon(`<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 12h18M9 4v16m6-16v16"/>`)
@@ -56,7 +61,7 @@ func (a *app) boxes() {
 		clearing:   ui.NewSignal[*drawer.Slot](nil),
 		moving:     ui.NewSignal[*drawer.Slot](nil),
 		message:    ui.NewSignal(""),
-		selected:   ui.NewSignal[*drawer.Slot](nil),
+		located:    ui.NewSignal[*drawer.Slot](nil),
 		inspecting: ui.NewSignal(slotEntry{}),
 	}
 	refreshCurrent := func() {
@@ -68,7 +73,7 @@ func (a *app) boxes() {
 		if v := p.view.Peek(); v != nil {
 			id = v.current.ID
 		}
-		p.load(id, p.selectedID())
+		p.load(id, p.locatedID())
 	}
 	ui.Column().Style(pageStyle).Children(func() {
 		ui.Show(func() bool { return p.message.Get() != "" }, func() {
@@ -149,15 +154,28 @@ func (p *boxPage) newBoxButton() {
 	})
 }
 
-func (p *boxPage) selectedID() int64 {
-	if slot := p.selected.Peek(); slot != nil {
+func (p *boxPage) locatedID() int64 {
+	if slot := p.located.Peek(); slot != nil {
 		return slot.ID
 	}
 	return 0
 }
 
+func (p *boxPage) highlighted() *drawer.Slot {
+	if slot := p.inspecting.Get().slot; slot != nil {
+		return slot
+	}
+	if slot := p.moving.Get(); slot != nil {
+		return slot
+	}
+	if slot := p.clearing.Get(); slot != nil {
+		return slot
+	}
+	return p.located.Get()
+}
+
 func (p *boxPage) inspect(slot *drawer.Slot, mode string) {
-	p.selected.Set(slot)
+	p.located.Set(nil)
 	p.inspecting.Set(slotEntry{slot: slot, mode: mode})
 }
 
@@ -228,14 +246,16 @@ func (p *boxPage) refresh(background *task) {
 		if reflect.DeepEqual(before, v) {
 			return
 		}
-		var selected *drawer.Slot
-		for i := range v.slots {
-			if v.slots[i].ID == p.selectedID() {
-				selected = &v.slots[i]
-				break
+		var located *drawer.Slot
+		if id := p.locatedID(); id != 0 {
+			for i := range v.slots {
+				if v.slots[i].ID == id {
+					located = &v.slots[i]
+					break
+				}
 			}
 		}
-		p.selected.Set(selected)
+		p.located.Set(located)
 		p.view.Set(v)
 	})
 }
@@ -247,34 +267,37 @@ func (p *boxPage) reload(id, slotID int64, continuous bool) {
 		return p.read(ctx, id)
 	}, func(v *boxView, err error) {
 		if err != nil {
+			p.scrollTo = 0
 			p.message.Set("无法读取元件盒")
 			return
 		}
-		var selected *drawer.Slot
+		var located *drawer.Slot
 		var entry slotEntry
 		for i := range v.slots {
 			if v.slots[i].ID != slotID {
 				continue
 			}
-			selected = &v.slots[i]
-			if continuous && selected.Component != nil {
-				if next := v.nextEmpty(i); next != nil {
-					entry = slotEntry{slot: next, previous: selected.Component}
-					selected = next
-				} else {
-					ui.Current().Toast("本盒已录满")
+			if continuous {
+				if saved := &v.slots[i]; saved.Component != nil {
+					if next := v.nextEmpty(i); next != nil {
+						entry = slotEntry{slot: next, previous: saved.Component}
+					} else {
+						ui.Current().Toast("本盒已录满")
+					}
 				}
+			} else {
+				located = &v.slots[i]
 			}
 			break
 		}
 		if p.target.componentID != 0 {
-			if selected == nil || selected.Component == nil || selected.Component.ID != p.target.componentID {
-				selected = nil
+			if located == nil || located.Component == nil || located.Component.ID != p.target.componentID {
+				located = nil
 				p.message.Set("存放位置已变更")
 			}
 			p.target = boxTarget{}
 		}
-		p.selected.Set(selected)
+		p.located.Set(located)
 		p.inspecting.Set(entry)
 		p.view.Set(v)
 	})
@@ -390,7 +413,7 @@ func (p *boxPage) confirmClearSlot(slot *drawer.Slot, dialog ui.Element) {
 					p.message.Set(err.Error())
 					return
 				}
-				p.load(target.BoxID, target.ID)
+				p.load(target.BoxID, 0)
 			})
 		})
 	})
@@ -415,7 +438,7 @@ func (p *boxPage) editor(b *drawer.Box, dialog ui.Element) {
 			}
 			var keepSlot int64
 			if v := p.view.Peek(); v != nil && v.current.ID == id {
-				keepSlot = p.selectedID()
+				keepSlot = p.locatedID()
 			}
 			p.edit.Set(nil)
 			p.load(id, keepSlot)
@@ -451,33 +474,9 @@ func componentPreview(c drawer.Component) string {
 }
 
 func (p *boxPage) grid(v *boxView) {
-	ui.Column().Style(panel, s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Padding(14), s.Gap(10)).Children(func() {
+	ui.Column().Style(panel, s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Padding(14)).Children(func() {
 		p.slotGrid(v, "", func(slot *drawer.Slot) {
 			p.inspect(slot, "")
-		})
-		ui.DynamicOn(p.selected.Get, func(slot *drawer.Slot) {
-			if slot == nil {
-				return
-			}
-			ui.Divider()
-			ui.Row().Style(s.Gap(10), s.Height(28), s.Align(s.Center)).Children(func() {
-				ui.Text(slot.Coordinate()).Style(coordBadge)
-				if c := slot.Component; c != nil {
-					ui.Text(componentPreview(*c)).Style(muted, s.SingleLine(true), s.MinWidth(0), s.Grow(1)).TooltipTruncated()
-				} else {
-					ui.Spacer()
-				}
-				action := "录入元器件"
-				if slot.Component != nil {
-					action = "查看详情"
-				}
-				ui.ButtonBase().Label(action).Disabled(p.job.busy).Style(
-					s.Height(26), s.Padding(0, 10), s.Radius(5), s.TextColor(accent), s.NoShrink(true),
-					s.Hover(s.Background(tint)),
-				).OnClick(func() { p.inspect(slot, "") }).Children(func() {
-					ui.Text(action).Style(s.FontSize(12.5), s.FontWeight(s.Bold))
-				})
-			})
 		})
 	})
 }
@@ -492,7 +491,7 @@ func (p *boxPage) remove(target *deleteBoxTarget) {
 		}
 		var nextBox, nextSlot int64
 		if v := p.view.Peek(); v != nil && v.current.ID != target.box.ID {
-			nextBox, nextSlot = v.current.ID, p.selectedID()
+			nextBox, nextSlot = v.current.ID, p.locatedID()
 		}
 		p.load(nextBox, nextSlot)
 	})
@@ -515,7 +514,7 @@ func (p *boxPage) slotGrid(v *boxView, prefix string, choose func(*drawer.Slot))
 			ui.Box().Style(header, s.Top(0), s.Left(0), s.Margin(0, -gap, -gap, 0), s.ZIndex(2))
 			for col := 1; col <= b.Cols; col++ {
 				ui.Box().Style(colHeader, s.When(func() bool {
-					slot := p.selected.Get()
+					slot := p.highlighted()
 					return slot != nil && slot.BoxID == b.ID && slot.Col == col
 				}, s.Background(tint), s.TextColor(accent))).Children(func() {
 					ui.Text(strconv.Itoa(col))
@@ -525,7 +524,7 @@ func (p *boxPage) slotGrid(v *boxView, prefix string, choose func(*drawer.Slot))
 				slot := &v.slots[i]
 				if slot.Col == 1 {
 					ui.Box().Style(rowHeader, s.When(func() bool {
-						current := p.selected.Get()
+						current := p.highlighted()
 						return current != nil && current.BoxID == b.ID && current.Row == slot.Row
 					}, s.Background(tint), s.TextColor(accent))).Children(func() {
 						ui.Text(drawer.RowLabel(slot.Row))
@@ -539,8 +538,8 @@ func (p *boxPage) slotGrid(v *boxView, prefix string, choose func(*drawer.Slot))
 
 func (p *boxPage) cell(slot *drawer.Slot, prefix string, choose func(*drawer.Slot)) {
 	coord := slot.Coordinate()
-	isSelected := func() bool { return p.selected.Get() == slot }
-	cell := ui.ButtonBase().Label(prefix+"格子 "+coord).Disabled(p.job.busy).Selected(isSelected).Style(
+	isHighlighted := func() bool { return sameSlot(p.highlighted(), slot) }
+	cell := ui.ButtonBase().Label(prefix+"格子 "+coord).Disabled(p.job.busy).Selected(isHighlighted).Style(
 		s.Height(62), s.Padding(4, 6), s.Gap(2), s.Direction(s.Vertical), s.Align(s.Center), s.Justify(s.Center),
 		s.Background(recessed), s.BorderWidth(1), s.BorderColor(line), s.Radius(7), s.TextColor(s.Palette.TextMuted),
 		s.When(slot.Component != nil, s.Background(tint), s.BorderColor(tintBorder), s.TextColor(accent)),
@@ -561,12 +560,12 @@ func (p *boxPage) cell(slot *drawer.Slot, prefix string, choose func(*drawer.Slo
 			m.Item("编辑规格").Disabled(busy).OnClick(func() { p.inspect(slot, "edit") })
 			m.Item("更换元器件").Disabled(busy).OnClick(func() { p.inspect(slot, "replace") })
 			m.Item("移动 / 互换").Disabled(busy).OnClick(func() {
-				p.selected.Set(slot)
+				p.located.Set(nil)
 				p.moving.Set(slot)
 			})
 			m.Separator()
 			m.Item("清空格子").Danger().Disabled(busy).OnClick(func() {
-				p.selected.Set(slot)
+				p.located.Set(nil)
 				p.clearing.Set(slot)
 			})
 		})
@@ -586,8 +585,12 @@ func (p *boxPage) cell(slot *drawer.Slot, prefix string, choose func(*drawer.Slo
 			ui.Text(detail).Style(s.FontSize(11.5), s.SingleLine(true), s.MinWidth(0))
 		}
 	})
-	ui.Watch(p.inspecting.Get, func(_, _ slotEntry) {
-		if p.selected.Peek() == slot {
+	if prefix == "" && p.scrollTo != 0 && p.scrollTo == slot.ID {
+		p.scrollTo = 0
+		cell.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Center})
+	}
+	ui.Watch(isHighlighted, func(active, _ bool) {
+		if active {
 			cell.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Center})
 		}
 	})

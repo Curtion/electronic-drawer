@@ -29,7 +29,7 @@ func TestLibraryCombinesStockAndKeywordsAndHighlightsTheChosenLocation(t *testin
 	s.click("全部")
 	s.expect("找到 1 项", "CL10B104KB8NNNC", "耐压 50V", "介质 X7R", "常用 · A1", "备用 · AA18")
 	s.click("备用 · AA18")
-	s.expect("格子 AA18", "查看详情")
+	s.expect("格子 AA18")
 	cell, ok := s.AccessByRole(ui.RoleButton, "格子 AA18")
 	if !s.Checked("备用") || !s.Checked("格子 AA18") || !ok || cell.Offscreen || cell.Bounds != cell.UnclippedBounds {
 		t.Fatal("从元器件库跳转没有完整显示并高亮备用元件盒的 AA18")
@@ -67,7 +67,9 @@ func TestLibraryEditsUnplacedHistoryAndWarnsBeforeChangingSharedSpecifications(t
 	s.leave("保存规格")
 	s.expect("CC0603KRX7R9BB104", "常用 · A1", "备用 · AA18")
 	s.click("常用 · A1")
-	s.expect("格子 A1", "CC0603KRX7R9BB104", "查看详情")
+	s.expect("格子 A1")
+	s.click("格子 A1")
+	s.expect("格子详情", "CC0603KRX7R9BB104")
 }
 
 func TestLibraryEditsTagsAndFreeAttributesAndUpdatesTheOriginalSlot(t *testing.T) {
@@ -98,7 +100,7 @@ func TestLibraryEditsTagsAndFreeAttributesAndUpdatesTheOriginalSlot(t *testing.T
 	s.leave("保存规格")
 	s.expect("LED · 直插", "亮度 5mcd")
 	s.click("散件 · A1")
-	s.expect("格子 A1", "查看详情")
+	s.expect("格子 A1")
 	s.click("格子 A1")
 	s.expect("格子详情", "LED", "直插", "亮度", "5mcd")
 	if s.HasText("蓝色") || s.HasText("贴片") {

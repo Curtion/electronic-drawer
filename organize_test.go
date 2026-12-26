@@ -81,6 +81,9 @@ func TestContinuousEntrySkipsOccupiedSlotsAndKeepsOnlySeriesFields(t *testing.T)
 	}
 	s.Key(0, ui.KeyEscape)
 	s.leave("连续录下一格")
+	if s.Checked("格子 B2") {
+		t.Fatal("关闭连续录入弹窗后不应保留选中状态")
+	}
 	s.click("格子 B1")
 	s.expect("10k", "0603", "1%", "1/4W", "电阻", "贴片")
 }
@@ -121,9 +124,9 @@ func TestContinuousEntryWrapsValidatesAndStopsWhenTheBoxIsFull(t *testing.T) {
 	s.Key(0, ui.KeyEnter)
 	s.expect("已有相似元器件", "2 格在盒")
 	s.click("仍然新建")
-	s.expect("本盒已录满", "3 / 3", "0 / 2", "0.1μF  ·  0603")
-	if s.HasText("连续录下一格") || !s.Checked("格子 A2") {
-		t.Fatal("录满后应退出连续录入并选中最后保存的格子")
+	s.expect("本盒已录满", "3 / 3", "0 / 2", "0.1μF", "0603")
+	if s.HasText("连续录下一格") || s.Checked("格子 A2") {
+		t.Fatal("录满后应退出连续录入且不残留选中状态")
 	}
 }
 
@@ -148,10 +151,13 @@ func TestContinuousEntryCanStartFromAnExistingComponentAndBeTurnedOff(t *testing
 	s.Type("20k")
 	s.click("连续录下一格")
 	s.click("保存到格子")
-	s.expect("3 / 48", "20k  ·  0402")
+	s.expect("3 / 48", "20k", "0402")
+	if s.Checked("格子 A3") {
+		t.Fatal("关闭连续录入保存后不应保留选中状态")
+	}
 }
 
-func TestMovingToAnotherBoxRefreshesBothCountsAndSelectsTheDestination(t *testing.T) {
+func TestMovingToAnotherBoxRefreshesBothCountsAndOpensTheDestinationBox(t *testing.T) {
 	s := workspace(t)
 	s.click("元件盒")
 	s.expectEmptyBoxes()
@@ -175,8 +181,8 @@ func TestMovingToAnotherBoxRefreshesBothCountsAndSelectsTheDestination(t *testin
 	s.expect("目标格子 B3")
 	s.click("目标格子 B3")
 	s.expect("0 / 2", "1 / 6", "10k", "0603 ×32")
-	if !s.Checked("格子 B3") {
-		t.Fatal("没有定位到移动后的格子")
+	if !s.Checked("备用") || s.Checked("格子 B3") {
+		t.Fatal("移动后应切换到目标元件盒且不残留格子选中状态")
 	}
 	s.click("常用")
 	s.expect("1×2")
@@ -224,9 +230,10 @@ func TestSwappingAcrossBoxesShowsBothSummariesAndWaitsForConfirmation(t *testing
 	s.leave("确认互换")
 	s.click("目标格子 B2")
 	s.click("确认互换")
-	s.expect("1 / 4", "1 / 2", "0603 ×0")
-	if !s.Checked("格子 B2") || s.HasText("4k7") {
-		t.Fatal("目标格子应显示带有零数量的电容")
+	s.leave("目标元件盒")
+	s.expect("2×2", "1 / 4", "1 / 2", "0603 ×0")
+	if !s.Checked("备件") || s.Checked("格子 B2") || s.HasText("4k7") {
+		t.Fatal("互换后应切换到目标元件盒显示带有零数量的电容且不残留选中状态")
 	}
 	s.click("工作台")
 	s.expect("1×2", "0805 ×42", "4k7")

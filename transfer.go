@@ -67,7 +67,8 @@ func (p *boxPage) moveDialog(sourceSlot *drawer.Slot, dialog ui.Element) {
 				return
 			}
 			p.moving.Set(nil)
-			p.load(slot.BoxID, slot.ID)
+			p.scrollTo = slot.ID
+			p.load(slot.BoxID, 0)
 		})
 	}
 	pending := ui.NewSignal[*drawer.Slot](nil)
