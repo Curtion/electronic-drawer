@@ -11,3 +11,9 @@
 ### Domain docs
 
 采用单上下文（single-context）布局（根目录 `GLOSSARY.md` 与 `docs/adr/`）。详见 `docs/agents/domain.md`。
+
+## 测试
+
+运行 `pwsh -File scripts/test.ps1`。
+
+- 仅运行指定测试：`pwsh -File scripts/test.ps1 -Run <模式> [-Packages <包路径>]`
