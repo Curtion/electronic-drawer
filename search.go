@@ -140,7 +140,9 @@ func (f searchForm) filters(opts *ui.Async[drawer.FilterOptions]) {
 				f.clearRange()
 			}).Children(func() { ui.Text("清空筛选").Style(s.FontSize(13)) })
 		})
-		ui.ScrollView().Style(s.Gap(14), s.MinHeight(0)).Children(func() {
+		// Keep the full drag target in the panel padding, clear of the filters.
+		trackWidth := scrollbar.TrackWidth
+		ui.ScrollView().Style(s.Gap(14), s.MinHeight(0), s.MarginRight(-trackWidth), s.PaddingRight(trackWidth)).Children(func() {
 			ui.Column().Style(s.Gap(7)).Children(func() {
 				ui.Text("标签 · 同时包含").Style(muted)
 				ui.MultiSelect(f.tags, func() []string {

@@ -353,24 +353,32 @@ func (p *boxPage) remove(v *boxView) {
 }
 
 func (p *boxPage) slotGrid(v *boxView, prefix string, choose func(*drawer.Slot)) {
+	const gap = 6
 	b := v.current
 	ui.ScrollView().Label(prefix+"元件盒网格").Style(s.Overflow(s.ScrollBoth), s.MinHeight(0), s.MinWidth(0)).Children(func() {
 		columns := []s.Track{s.Fixed(32)}
 		for range b.Cols {
 			columns = append(columns, s.Fr(1).Min(68).Max(120))
 		}
-		ui.Box().Style(s.Columns(s.Tracks(columns...)), s.Gap(6), s.MinWidth(s.Fill), s.NoShrink(true)).Children(func() {
-			header := s.Of(s.Position(s.Sticky), s.Background(surface), s.ZIndex(1), s.Align(s.Center), s.Justify(s.Center), s.TextColor(s.Palette.TextMuted), s.FontWeight(s.Bold))
-			ui.Box().Style(header, s.Top(0), s.Left(0), s.ZIndex(2))
+		ui.Box().Style(s.Columns(s.Tracks(columns...)), s.Gap(gap), s.Width(s.MinContent), s.MinWidth(s.Fill), s.NoShrink(true)).Children(func() {
+			// Keep the grid gap with the sticky headers as cells scroll behind them.
+			header := s.Of(s.Position(s.Sticky), s.Background(surface), s.BorderColor(surface), s.ZIndex(1),
+				s.Align(s.Center), s.Justify(s.Center), s.TextColor(s.Palette.TextMuted), s.FontWeight(s.Bold))
+			rowHeader := s.Of(header, s.Left(0), s.MarginRight(-gap), s.BorderWidth(0, gap, 0, 0))
+			colHeader := s.Of(header, s.Top(0), s.MarginBottom(-gap), s.BorderWidth(0, 0, gap, 0), s.Height(28+gap))
+			ui.Box().Style(header, s.Top(0), s.Left(0), s.Margin(0, -gap, -gap, 0), s.ZIndex(2))
 			for col := 1; col <= b.Cols; col++ {
-				ui.Box().Style(header, s.Top(0), s.Height(28), s.When(func() bool { slot := p.selected.Get(); return slot != nil && slot.BoxID == b.ID && slot.Col == col }, s.Background(tint), s.TextColor(accent))).Children(func() {
+				ui.Box().Style(colHeader, s.When(func() bool {
+					slot := p.selected.Get()
+					return slot != nil && slot.BoxID == b.ID && slot.Col == col
+				}, s.Background(tint), s.TextColor(accent))).Children(func() {
 					ui.Text(strconv.Itoa(col))
 				})
 			}
 			for i := range v.slots {
 				slot := &v.slots[i]
 				if slot.Col == 1 {
-					ui.Box().Style(header, s.Left(0), s.When(func() bool {
+					ui.Box().Style(rowHeader, s.When(func() bool {
 						current := p.selected.Get()
 						return current != nil && current.BoxID == b.ID && current.Row == slot.Row
 					}, s.Background(tint), s.TextColor(accent))).Children(func() {

@@ -15,6 +15,7 @@ var (
 	subheading = s.Of(s.FontWeight(s.Bold), s.FontSize(15))
 	muted      = s.Of(s.TextColor(s.Palette.TextMuted), s.FontSize(13))
 	panel      = s.Of(s.Background(surface), s.Radius(10), s.BorderWidth(1), s.BorderColor(line))
+	scrollbar  = ui.ScrollbarStyle{ThumbWidth: 3, TrackWidth: 12}
 	inputStyle = s.Of(s.Height(34), s.Width(s.Fill), s.MinWidth(0), s.Radius(6))
 	primary    = s.Of(s.Background(s.Hex("#00736a")), s.TextColor(s.Hex("#ffffff")), s.Radius(6), s.Height(34),
 		s.Hover(s.Background(s.Hex("#008377"))), s.Pressed(s.Background(s.Hex("#00574f"))))

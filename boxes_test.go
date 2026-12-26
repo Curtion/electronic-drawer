@@ -124,6 +124,24 @@ func TestBoxFormRejectsBlankDuplicateAndInvalidDimensionsWithoutClosing(t *testi
 	s.expect("电感", "电容", "0 / 6", "0 / 48")
 }
 
+func TestLongModelKeepsFirstColumnClearOfRowHeader(t *testing.T) {
+	v := &boxView{current: drawer.Box{Rows: 1, Cols: 2}, slots: []drawer.Slot{
+		{Row: 1, Col: 1},
+		{Row: 1, Col: 2, Component: &drawer.Component{Model: "SN74LVC8T245PWR"}},
+	}}
+	tt := ui.NewTester(func() {
+		p := boxPage{job: newTask(), selected: ui.NewSignal(&v.slots[1]), inspecting: ui.NewSignal(slotEntry{})}
+		p.slotGrid(v, "", func(*drawer.Slot) {})
+	}, 200, 100)
+	defer tt.Close()
+	tt.Frame()
+	grid, ok := tt.Find("元件盒网格")
+	first, found := tt.Find("格子 A1")
+	if !ok || !found || first.X-grid.X < 32+6 {
+		t.Fatalf("选中 A2 后，A1 应保留行标和间距：grid=%+v A1=%+v", grid, first)
+	}
+}
+
 func TestBoxGridHeadersAndSelectionFollowThePhysicalBox(t *testing.T) {
 	s := workspace(t)
 	s.click("元件盒")
