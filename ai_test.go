@@ -20,7 +20,7 @@ import (
 
 func (s screen) apiAddress() string {
 	s.t.Helper()
-	s.expect("本地 HTTP 服务运行中")
+	s.expect("本地服务运行中")
 	for _, text := range s.Texts() {
 		if strings.HasPrefix(text, "http://127.0.0.1:") {
 			return text
@@ -52,7 +52,7 @@ func TestLocalAPIStaysAvailableAcrossDesktopConnectionAndStopsOnExit(t *testing.
 	t.Run("启动并连接", func(t *testing.T) {
 		s := launch(t, t.TempDir())
 		s.click("AI 接入")
-		s.expect("未连接 PostgreSQL")
+		s.expect("未连接")
 		base = s.apiAddress()
 		var health struct {
 			Connected bool `json:"database_connected"`
@@ -64,15 +64,15 @@ func TestLocalAPIStaysAvailableAcrossDesktopConnectionAndStopsOnExit(t *testing.
 		}
 		var problem map[string]string
 		readAPI(t, base+"/api/meta", 503, &problem)
-		if !strings.Contains(problem["error"], "数据库设置") {
+		if !strings.Contains(problem["error"], "数据库连接") {
 			t.Fatalf("未看到连接指引 %v", problem)
 		}
-		s.click("数据库设置")
+		s.click("数据库连接")
 		s.fill("PostgreSQL 连接串", dsn)
 		s.click("测试连接")
 		s.expect("连接成功")
 		s.click("保存并连接")
-		s.expect("已连接 PostgreSQL")
+		s.expect("已连接")
 		readAPI(t, base+"/api/health", 200, &health)
 		if !health.Connected || health.Address != base {
 			t.Fatalf("连接后健康状态不符 %+v", health)
@@ -110,7 +110,7 @@ func TestLocalAPICopiesTheInventorySkillWithTheLiveAddress(t *testing.T) {
 	}
 	s.fill("Skill 预览", "覆盖原文")
 	s.click("复制 Skill")
-	s.expect("复制成功")
+	s.expect("已复制")
 	if text := s.Clipboard(); text != field.Value || strings.Contains(text, "postgres://") {
 		t.Fatal("剪贴板应与只读预览完全一致，不含数据库连接串")
 	}
@@ -121,18 +121,18 @@ func TestLocalAPICopyFeedbackTracksClipboardErrorsAndRetries(t *testing.T) {
 	s.click("AI 接入")
 	address := s.apiAddress()
 	s.click("复制 Skill")
-	s.expect("复制成功")
+	s.expect("已复制")
 	s.SetClipboard("保留原文")
 	s.FailClipboard(errors.New("clipboard busy"))
 	s.click("复制 Skill")
 	s.Frame()
-	if s.Clipboard() != "保留原文" || s.HasText("复制成功") {
+	if s.Clipboard() != "保留原文" || s.HasText("已复制") {
 		t.Fatal("剪贴板拒绝写入后不应保留成功提示")
 	}
 	s.expect("复制失败")
 	s.FailClipboard(nil)
 	s.click("复制 Skill")
-	s.expect("复制成功")
+	s.expect("已复制")
 	if !strings.Contains(s.Clipboard(), address) || s.HasText("复制失败") {
 		t.Fatal("重试应复制当前地址并清除错误提示")
 	}
@@ -159,10 +159,10 @@ func TestLocalAPISwitchesPortsAndRestoresTheSavedPortAndSkill(t *testing.T) {
 		s.click("测试连接")
 		s.expect("连接成功")
 		s.click("保存并连接")
-		s.expect("已连接 PostgreSQL")
+		s.expect("已连接")
 		s.click("AI 接入")
 		old := s.apiAddress()
-		s.fill("HTTP 端口", port)
+		s.fill("端口", port)
 		s.click("复制 Skill")
 		if !strings.Contains(s.Clipboard(), old) {
 			t.Fatal("端口草稿提前生效")
@@ -186,7 +186,7 @@ func TestLocalAPISwitchesPortsAndRestoresTheSavedPortAndSkill(t *testing.T) {
 	})
 	t.Run("恢复端口和连接", func(t *testing.T) {
 		s := launch(t, dir)
-		s.expect("已连接 PostgreSQL")
+		s.expect("已连接")
 		s.click("AI 接入")
 		if s.apiAddress() != newURL {
 			t.Fatal("重启后端口未恢复")
@@ -206,25 +206,25 @@ func TestLocalAPIRejectsUnavailablePortsAndRecoversFromAStartupConflict(t *testi
 		s := screen{ui.NewTester(a.view, 1000, 660), t}
 		t.Cleanup(s.Close)
 		s.click("AI 接入")
-		s.expect("本地 HTTP 服务未启动", "已被占用")
+		s.expect("本地服务未启动", "已被占用")
 		if s.HasText("复制 Skill") {
 			t.Fatal("不应引导 AI 访问其他进程")
 		}
 		free.Close()
-		s.fill("HTTP 端口", recovered)
+		s.fill("端口", recovered)
 		s.click("保存端口")
-		s.expect("端口已保存", "本地 HTTP 服务运行中")
+		s.expect("端口已保存", "本地服务运行中")
 		if s.apiAddress() != "http://127.0.0.1:"+recovered {
 			t.Fatal("未恢复到新端口")
 		}
-		s.fill("HTTP 端口", occupied)
+		s.fill("端口", occupied)
 		if s.HasText("端口已保存") {
 			t.Error("端口输入变化后仍提示已保存")
 		}
 		s.click("保存端口")
 		s.expect("已被占用")
 		for _, bad := range []string{"0", "65536", "abc", "-1", ""} {
-			s.fill("HTTP 端口", bad)
+			s.fill("端口", bad)
 			s.click("保存端口")
 			s.expect("1 到 65535")
 		}
@@ -249,7 +249,7 @@ func TestLocalAPIReadsRemainAvailableWhileSwitchingDatabases(t *testing.T) {
 	s, _, _ := searchScreen(t)
 	s.click("AI 接入")
 	endpoint := s.apiAddress() + "/api/meta"
-	s.click("数据库设置")
+	s.click("数据库连接")
 	s.fill("PostgreSQL 连接串", replacement)
 	s.click("测试连接")
 	s.expect("连接成功")
@@ -286,7 +286,7 @@ func TestLocalAPIReadsRemainAvailableWhileSwitchingDatabases(t *testing.T) {
 	})
 	defer func() { close(stop); requests.Wait() }()
 	s.click("保存并连接")
-	s.leave("数据库连接设置")
+	s.leave("保存并连接")
 	var after options
 	readAPI(t, endpoint, 200, &after)
 	if len(after.Packages) != 0 || after.Packages == nil {
@@ -304,7 +304,7 @@ func TestLocalAPIPreservesTheLiveAddressWhenSavingPreferencesFails(t *testing.T)
 	}
 	port, reserved := testPort(t)
 	reserved.Close()
-	s.fill("HTTP 端口", port)
+	s.fill("端口", port)
 	s.click("保存端口")
 	s.expect("无法保存端口")
 	if s.apiAddress() != before {
@@ -354,13 +354,28 @@ func (s screen) beforePoll(start time.Time, texts ...string) {
 	}
 }
 
+func (s screen) beforePollEmptyBoxes(start time.Time) {
+	s.t.Helper()
+	deadline := time.Now().Add(4 * time.Second)
+	for (!s.HasText("新建元件盒") || s.HasText("刷新")) && time.Now().Before(deadline) && s.Now().Sub(start) < 3*time.Second {
+		if s.FrameRequested() {
+			s.Frame()
+		} else {
+			time.Sleep(time.Millisecond)
+		}
+	}
+	if !s.HasText("新建元件盒") || s.HasText("刷新") || s.Now().Sub(start) >= 3*time.Second {
+		s.t.Fatalf("首轮轮询前未进入空元件盒视图，已过 %s，界面为 %q", s.Now().Sub(start), s.Texts())
+	}
+}
+
 func TestExternalBatchRefreshesGridAndSearchBeforeFirstPoll(t *testing.T) {
 	s := workspace(t)
 	s.click("AI 接入")
 	base := s.apiAddress() + "/api"
 	start := s.Now()
 	s.click("元件盒")
-	s.beforePoll(start, "还没有元件盒")
+	s.beforePollEmptyBoxes(start)
 	// The AI tool can have focus while the user watches the desktop grid.
 	s.SetWindowActive(false)
 	s.Frame()
@@ -384,24 +399,24 @@ func TestExternalWritesRefreshLibraryAndTagsAndLeaveBoxDraftUntouched(t *testing
 	base := s.apiAddress() + "/api"
 	start := s.Now()
 	s.click("元器件库")
-	s.beforePoll(start, "没有匹配的元器件")
+	s.beforePoll(start, "找到 0 项")
 	postInventory(t, base+"/components", `{"model":"外部元器件"}`)
 	s.beforePoll(start, "外部元器件", "未入盒")
 
 	start = s.Now()
-	s.click("标签管理")
+	s.click("标签")
 	s.beforePoll(start, "直插")
 	postInventory(t, base+"/tags", `{"name":"外部标签"}`)
 	s.beforePoll(start, "外部标签")
 
 	start = s.Now()
 	s.click("元件盒")
-	s.beforePoll(start, "还没有元件盒")
+	s.beforePollEmptyBoxes(start)
 	s.click("新建元件盒")
-	s.fill("元件盒名称", "桌面草稿")
+	s.fill("名称", "桌面草稿")
 	postInventory(t, base+"/boxes", `{"name":"外部元件盒","rows":1,"cols":1}`)
 	s.Frame()
-	if field, ok := s.AccessByRole(ui.RoleTextField, "元件盒名称"); !ok || field.Value != "桌面草稿" {
+	if field, ok := s.AccessByRole(ui.RoleTextField, "名称"); !ok || field.Value != "桌面草稿" {
 		t.Fatal("外部写入打断元件盒编辑")
 	}
 	s.click("取消")

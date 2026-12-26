@@ -144,7 +144,7 @@ func TestDisconnectedDataRequestsExplainHowToConnect(t *testing.T) {
 	for _, route := range []string{"meta", "tags", "boxes", "boxes/1", "components"} {
 		var problem struct{ Error string }
 		get(t, base+"/api/"+route, 503, &problem)
-		if !strings.Contains(problem.Error, "数据库设置") {
+		if !strings.Contains(problem.Error, "数据库连接") {
 			t.Fatalf("请求 %s 时缺少连接指引 %q", route, problem.Error)
 		}
 	}

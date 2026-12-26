@@ -54,7 +54,7 @@ func TestContinuousEntrySkipsOccupiedSlotsAndKeepsOnlySeriesFields(t *testing.T)
 	s.fill("数量", "30")
 	s.click("连续录下一格")
 	s.click("保存到格子")
-	s.expect("已选格子 B1", "×30")
+	s.expect("2 / 48", "×30")
 	if !s.HasExactText("电阻") || !s.HasExactText("贴片") {
 		t.Fatal("应沿用两个标签")
 	}
@@ -75,7 +75,10 @@ func TestContinuousEntrySkipsOccupiedSlotsAndKeepsOnlySeriesFields(t *testing.T)
 	}
 	s.Type("10k")
 	s.Key(0, ui.KeyEnter)
-	s.expect("已选格子 B2", "10k")
+	s.expect("3 / 48", "10k")
+	if !s.Checked("格子 B2") {
+		t.Fatal("应跳到 B2")
+	}
 	s.Key(0, ui.KeyEscape)
 	s.leave("连续录下一格")
 	s.click("格子 B1")
@@ -85,7 +88,7 @@ func TestContinuousEntrySkipsOccupiedSlotsAndKeepsOnlySeriesFields(t *testing.T)
 func TestContinuousEntryWrapsValidatesAndStopsWhenTheBoxIsFull(t *testing.T) {
 	s := workspace(t)
 	s.click("元件盒")
-	s.expect("还没有元件盒")
+	s.expectEmptyBoxes()
 	s.newBox("备用", "1", "2")
 	s.expect("0 / 2")
 	s.newBox("电容", "1", "3")
@@ -97,14 +100,23 @@ func TestContinuousEntryWrapsValidatesAndStopsWhenTheBoxIsFull(t *testing.T) {
 	s.attribute(1, "介质", "X7R")
 	s.click("连续录下一格")
 	s.click("保存到格子")
-	s.expect("已选格子 A1")
+	s.expect("1 / 3")
+	if !s.Checked("格子 A1") {
+		t.Fatal("应回绕到 A1")
+	}
 	s.Key(0, ui.KeyEnter)
-	s.expect("请填写型号 / 名称或主值", "已选格子 A1")
+	s.expect("请填写型号 / 名称或主值")
+	if !s.Checked("格子 A1") {
+		t.Fatal("校验失败时应停留在 A1")
+	}
 	s.Type("0.1uF")
 	s.Key(0, ui.KeyEnter)
 	s.expect("已有相似元器件", "100nF  ·  0603")
-	s.click("选用此项")
-	s.expect("已选格子 A2", "X7R")
+	s.click("选用")
+	s.expect("2 / 3", "X7R")
+	if !s.Checked("格子 A2") {
+		t.Fatal("应跳到 A2")
+	}
 	s.Type("0.1μF")
 	s.Key(0, ui.KeyEnter)
 	s.expect("已有相似元器件", "2 格在盒")
@@ -127,9 +139,12 @@ func TestContinuousEntryCanStartFromAnExistingComponentAndBeTurnedOff(t *testing
 	s.click("格子 A2")
 	s.click("从库中选用")
 	s.click("连续录下一格")
-	s.expect("选用此项")
-	s.click("选用此项")
-	s.expect("已选格子 A3", "1%", "电阻")
+	s.expect("1k  ·  0402")
+	s.click("选用")
+	s.expect("2 / 48", "1%", "电阻")
+	if !s.Checked("格子 A3") {
+		t.Fatal("应跳到 A3")
+	}
 	s.Type("20k")
 	s.click("连续录下一格")
 	s.click("保存到格子")
@@ -139,7 +154,7 @@ func TestContinuousEntryCanStartFromAnExistingComponentAndBeTurnedOff(t *testing
 func TestMovingToAnotherBoxRefreshesBothCountsAndSelectsTheDestination(t *testing.T) {
 	s := workspace(t)
 	s.click("元件盒")
-	s.expect("还没有元件盒")
+	s.expectEmptyBoxes()
 	s.newBox("备用", "2", "3")
 	s.expect("0 / 6")
 	s.newBox("常用", "1", "2")
@@ -154,12 +169,12 @@ func TestMovingToAnotherBoxRefreshesBothCountsAndSelectsTheDestination(t *testin
 	s.click("格子 A1")
 	s.click("移动 / 互换")
 	s.click("目标格子 A1")
-	s.expect("无需操作")
+	s.expect("已是当前格子")
 	s.click("目标元件盒")
 	s.click("备用")
 	s.expect("目标格子 B3")
 	s.click("目标格子 B3")
-	s.expect("0 / 2", "1 / 6", "已选格子 B3", "10k", "0603 ×32")
+	s.expect("0 / 2", "1 / 6", "10k", "0603 ×32")
 	if !s.Checked("格子 B3") {
 		t.Fatal("没有定位到移动后的格子")
 	}
@@ -175,7 +190,7 @@ func TestMovingToAnotherBoxRefreshesBothCountsAndSelectsTheDestination(t *testin
 func TestSwappingAcrossBoxesShowsBothSummariesAndWaitsForConfirmation(t *testing.T) {
 	s := workspace(t)
 	s.click("元件盒")
-	s.expect("还没有元件盒")
+	s.expectEmptyBoxes()
 	s.newBox("备件", "2", "2")
 	s.expect("0 / 4")
 	s.click("格子 B2")
@@ -205,11 +220,11 @@ func TestSwappingAcrossBoxesShowsBothSummariesAndWaitsForConfirmation(t *testing
 		t.Fatal("选择已占格子时应先确认互换")
 	}
 	s.expect("工作台 · A1", "100nF  ·  0603 ×0", "备件 · B2", "4k7  ·  0805 ×42")
-	s.click("取消互换")
+	s.click("取消")
 	s.leave("确认互换")
 	s.click("目标格子 B2")
 	s.click("确认互换")
-	s.expect("已选格子 B2", "1 / 4", "1 / 2", "0603 ×0")
+	s.expect("1 / 4", "1 / 2", "0603 ×0")
 	if !s.Checked("格子 B2") || s.HasText("4k7") {
 		t.Fatal("目标格子应显示带有零数量的电容")
 	}

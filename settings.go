@@ -41,7 +41,7 @@ func (a *app) settings() {
 			return draft, err
 		}, func(c config.Connection, err error) {
 			if err != nil {
-				message.Set("连接失败 · " + err.Error() + "，请重试")
+				message.Set("连接失败 · " + err.Error())
 				return
 			}
 			tested.Set(c)
@@ -58,7 +58,7 @@ func (a *app) settings() {
 
 	ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(20)).Children(func() {
 		ui.Column().Style(panel, s.Width(536), s.Padding(26), s.Gap(16)).Children(func() {
-			ui.Text("数据库连接设置").Style(heading)
+			ui.Text("数据库连接").Style(heading)
 			ui.Segmented(mode, "粘贴连接串", "分项填写").FillEqually().Label("连接方式")
 			ui.Show(func() bool { return mode.Get() == 0 }, func() {
 				ui.Column().Style(s.Gap(6)).Children(func() {
@@ -94,7 +94,7 @@ func (a *app) settings() {
 				ui.Text("当前 SSL 模式允许明文传输凭据与数据，建议仅在可信内网或加密隧道中使用").Style(s.TextColor(s.Palette.Warning), s.FontSize(13))
 			})
 			ui.Show(func() bool { return message.Get() != "" }, func() { ui.Text(message).Style(s.TextColor(s.Palette.Danger)) })
-			ui.Show(success, func() { ui.Text("连接成功，可以保存").Style(s.TextColor(accent)) })
+			ui.Show(success, func() { ui.Text("连接成功").Style(s.TextColor(accent)) })
 			ui.Show(job.busy, func() { ui.Text("正在连接…").Style(muted) })
 			ui.Divider()
 			ui.Row().Style(s.Gap(10), s.Justify(s.End)).Children(func() {

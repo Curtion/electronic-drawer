@@ -123,7 +123,7 @@ func TestSearchFollowsRemoteLocationsOnFocusAndWhileActive(t *testing.T) {
 func TestSearchCombinesTagsFiltersAndEquivalentValueThenHighlightsDistantSlot(t *testing.T) {
 	s, _, _ := searchScreen(t)
 	s.expect("标签", "耐压 50V", "介质 X7R", "封装 0603", "封装 0402")
-	s.click("标签")
+	s.click("筛选标签")
 	s.click("电容")
 	s.click("贴片")
 	s.Key(0, ui.KeyEscape)
@@ -135,12 +135,12 @@ func TestSearchCombinesTagsFiltersAndEquivalentValueThenHighlightsDistantSlot(t 
 	s.click("介质 X5R")
 	s.expect("找到 1 项", "常用 · A4")
 	s.fill("全局搜索", "0.1uF")
-	s.expect("没有匹配的元器件")
+	s.expect("找到 0 项")
 	s.click("介质 X7R")
 	s.expect("找到 1 项", "电容 · 贴片", "100nF", "0603", "CL10B104KB8NNNC", "C14663", "常用 · A1", "备用 · AA18", "×12")
 	s.leave("常用 · A2")
 	s.click("备用 · AA18")
-	s.expect("已选格子 AA18")
+	s.expect("格子 AA18", "查看详情")
 	cell, ok := s.AccessByRole(ui.RoleButton, "格子 AA18")
 	if !s.Checked("备用") || !s.Checked("格子 AA18") || !ok || cell.Offscreen || cell.Bounds != cell.UnclippedBounds {
 		t.Fatalf("没有滚动并高亮备用元件盒中的 AA18，%+v / %+v", cell.Bounds, cell.UnclippedBounds)
@@ -156,10 +156,10 @@ func TestSearchRetainsCheckedValuesWhenTagSelectionChangesAvailableFilters(t *te
 	s.click("封装 0402")
 	s.click("颜色 棕")
 	s.expect("找到 1 项", "常用 · A3")
-	s.click("标签")
+	s.click("筛选标签")
 	s.click("贴片")
 	s.Key(0, ui.KeyEscape)
-	s.expect("没有匹配的元器件")
+	s.expect("找到 0 项")
 	s.leave("介质 C0G")
 	if !s.Checked("封装 0402") || !s.Checked("颜色 棕") {
 		t.Fatal("切换标签后应保留已勾选的封装、参数名和取值")
@@ -174,7 +174,7 @@ func TestSearchRetainsCheckedValuesWhenTagSelectionChangesAvailableFilters(t *te
 func TestSearchCanCorrectAnInvalidRangeAndResetAllFilters(t *testing.T) {
 	s, _, _ := searchScreen(t)
 	s.expect("自动", "主值区间 · 容值", "封装 0402")
-	s.click("标签")
+	s.click("筛选标签")
 	s.click("电容")
 	s.Key(0, ui.KeyEscape)
 	s.click("主值排序")
@@ -187,10 +187,10 @@ func TestSearchCanCorrectAnInvalidRangeAndResetAllFilters(t *testing.T) {
 	s.fill("主值上限", "4.7uF")
 	s.expect("找到 1 项", "常用 · A4")
 	s.click("封装 0402")
-	s.expect("没有匹配的元器件")
+	s.expect("找到 0 项")
 	s.fill("全局搜索", "0.1uF")
 	s.click("清空筛选")
-	s.expect("全部标签", "自动", "默认排序", "找到 4 项")
+	s.expect("全部", "自动", "默认排序", "找到 4 项")
 	if s.Checked("封装 0402") || s.HasText("4u7") || s.HasText("0.1uF") {
 		t.Fatal("清空筛选仍留有旧条件")
 	}
@@ -249,7 +249,7 @@ func TestSearchManualRangeAndSortThenAutoUnlocksOnlyComparableMatches(t *testing
 	s.fill("全局搜索", "磁珠")
 	s.expect("主值区间 · 阻值", "找到 1 项")
 	s.fill("主值上限", "599Ω")
-	s.expect("没有匹配的元器件")
+	s.expect("找到 0 项")
 	s.fill("全局搜索", "电容")
 	s.expect("主值区间 · 容值", "找到 3 项")
 	s.leave("599Ω")
@@ -271,7 +271,7 @@ func TestSearchIncludesHistoryOnRequestAndRejectsStaleLocations(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.fill("全局搜索", "4u7")
-	s.expect("没有匹配的元器件")
+	s.expect("找到 0 项")
 	s.click("包含未入盒")
 	s.expect("4.7uF", "未入盒")
 	s.click("清空筛选")
@@ -293,5 +293,5 @@ func TestSearchEmptyInventoryOffersBoxEntry(t *testing.T) {
 	s := workspace(t)
 	s.expect("找到 0 项")
 	s.click("前往元件盒")
-	s.expect("还没有元件盒", "新建元件盒")
+	s.expectEmptyBoxes()
 }

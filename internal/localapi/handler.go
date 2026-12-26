@@ -32,7 +32,7 @@ func newHandler(service *drawer.Service, onWrite func()) http.Handler {
 	data := func(pattern string, handler http.HandlerFunc) {
 		if service == nil {
 			handler = func(w http.ResponseWriter, r *http.Request) {
-				fail(w, 503, "请先在桌面端「数据库设置」连接 PostgreSQL")
+				fail(w, 503, "请先在桌面端「数据库连接」连接 PostgreSQL")
 			}
 		}
 		mux.HandleFunc(pattern, handler)

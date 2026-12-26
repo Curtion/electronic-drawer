@@ -102,7 +102,7 @@ func (e *slotModal) details() {
 	c := *e.slot.Component
 	busy := e.page.job.busy
 	clear := ui.NewSignal(false)
-	ui.AlertDialog(clear, "清空格子 "+e.slot.Coordinate()+"？", "将移除本格子中的元器件与数量，元器件库中仍保留该规格。",
+	ui.AlertDialog(clear, "清空格子 "+e.slot.Coordinate()+"？", "元器件库中仍保留该规格",
 		ui.AlertButton{Label: "取消"},
 		ui.AlertButton{Label: "确认清空", Destructive: true, OnClick: func() {
 			e.save(func(ctx context.Context) error { return e.page.service.ClearSlot(ctx, e.slot) })
@@ -165,7 +165,7 @@ func (e *slotModal) details() {
 		ui.Row().Style(s.Gap(10), s.Align(s.End)).Children(func() {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(6)).Children(func() {
 				ui.Text("数量").Style(s.FontSize(13))
-				ui.TextInput(e.quantity).Placeholder("未记录").OnSubmit(updateQty).Label("数量").Style(inputStyle)
+				ui.TextInput(e.quantity).OnSubmit(updateQty).Label("数量").Style(inputStyle)
 			})
 			ui.Button("更新数量").Style(s.Height(34)).Disabled(busy).OnClick(updateQty)
 		})
@@ -290,8 +290,8 @@ func (e *slotModal) continueToggle() {
 func (e *slotModal) reuse(replacing bool) {
 	q := ui.NewSignal("")
 	ui.Row().Style(s.Gap(10), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-		ui.SearchField(q).Placeholder("搜索主值、型号 / 名称、封装或立创编号").Label("搜索元器件").Style(inputStyle, s.Grow(1))
-		ui.TextInput(e.quantity).Placeholder("数量（选填）").Label("数量").Style(inputStyle, s.Width(116), s.NoShrink(true))
+		ui.SearchField(q).Placeholder("搜索主值、型号、封装或立创编号").Label("搜索元器件").Style(inputStyle, s.Grow(1))
+		ui.TextInput(e.quantity).Placeholder("数量").Label("数量").Style(inputStyle, s.Width(116), s.NoShrink(true))
 	})
 	e.notice()
 	results := searchComponents(e.page.service, func() drawer.SearchQuery { return drawer.SearchQuery{Keywords: q.Get()} })
@@ -343,7 +343,7 @@ func (e *slotModal) candidate(c drawer.Component) {
 			ui.Text(cmp.Or(summary, c.Model)).Style(subheading, s.FontSize(14), s.BreakAll(true))
 			ui.Text(text).Style(muted, s.FontSize(12.5), s.BreakAll(true))
 		})
-		ui.PrimaryButton("选用此项").Style(primary, s.Height(30), s.Padding(0, 12), s.NoShrink(true)).Disabled(e.page.job.busy).OnClick(func() {
+		ui.PrimaryButton("选用").Style(primary, s.Height(30), s.Padding(0, 12), s.NoShrink(true)).Disabled(e.page.job.busy).OnClick(func() {
 			e.similar.Set(nil)
 			e.place(func(ctx context.Context, n *int) error { return e.page.service.Place(ctx, e.slot, c, n) })
 		})
@@ -359,7 +359,7 @@ func (e *slotModal) place(action func(context.Context, *int) error) {
 	if raw := strings.TrimSpace(e.quantity.Peek()); raw != "" {
 		n, err := strconv.ParseInt(raw, 10, 32)
 		if err != nil || n < 0 {
-			e.warning.Set("数量须为非负整数或留空")
+			e.warning.Set("数量须为非负整数")
 			return
 		}
 		quantity = new(int(n))

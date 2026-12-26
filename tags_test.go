@@ -7,28 +7,28 @@ import (
 
 func TestTagManagerAllowsCorrectingNamesAndPersistsRenames(t *testing.T) {
 	s := workspace(t)
-	s.click("标签管理")
+	s.click("标签")
 	s.expect("电阻", "直插", "0 个元器件")
 	s.click("新建标签")
 	s.click("保存标签")
 	s.expect("标签名称不能为空")
-	s.fill("标签名称", " ldo ")
+	s.fill("名称", " ldo ")
 	s.click("保存标签")
 	s.expect("标签名称已存在")
-	s.fill("标签名称", " 串口 ")
+	s.fill("名称", " 串口 ")
 	s.click("保存标签")
 	s.leave("保存标签")
 	s.expect("串口")
 	s.click("重命名 串口")
-	s.fill("标签名称", "接口")
+	s.fill("名称", "接口")
 	s.click("保存标签")
 	s.expect("标签名称已存在")
-	s.fill("标签名称", "UART")
+	s.fill("名称", "UART")
 	s.click("保存标签")
 	s.leave("保存标签")
 	s.expect("UART")
 	s.click("元器件库")
-	s.click("标签管理")
+	s.click("标签")
 	s.expect("UART")
 	if s.HasText("串口") {
 		t.Fatal("重开页面仍有旧标签")
@@ -46,7 +46,7 @@ func TestTagManagerMergesIntoAnExistingTag(t *testing.T) {
 	if err := db.UpdateComponent(t.Context(), c); err != nil {
 		t.Fatal(err)
 	}
-	s.click("标签管理")
+	s.click("标签")
 	s.expect("陶瓷", "1 个元器件")
 	s.click("合并 陶瓷")
 	s.expect("合并标签", "目标标签")
@@ -76,7 +76,7 @@ func TestMergingTagsRequiresBothNamesShownInDialog(t *testing.T) {
 			target = tag.ID
 		}
 	}
-	s.click("标签管理")
+	s.click("标签")
 	for _, change := range []struct {
 		id            int64
 		before, after string
@@ -109,10 +109,10 @@ func TestDeletingTagRequiresConfirmationWithComponentCountAndKeepsStock(t *testi
 	if err := db.UpdateComponent(t.Context(), c); err != nil {
 		t.Fatal(err)
 	}
-	s.click("标签管理")
+	s.click("标签")
 	s.expect("去耦电容", "1 个元器件")
 	s.click("删除 去耦电容")
-	s.expect("解除 1 个元器件", "保留元器件")
+	s.expect("将从 1 个元器件移除「去耦电容」", "元器件本身会保留")
 	s.click("取消")
 	s.expect("去耦电容")
 	s.click("删除 去耦电容")
@@ -126,7 +126,7 @@ func TestDeletingTagRequiresConfirmationWithComponentCountAndKeepsStock(t *testi
 func TestTagManagerRefreshesOnFocusAndAfterEditingWithoutLosingDraft(t *testing.T) {
 	s, db, _ := searchScreen(t)
 	ctx := t.Context()
-	s.click("标签管理")
+	s.click("标签")
 	s.expect("直插")
 	s.SetWindowActive(false)
 	if _, err := db.CreateTag(ctx, "稳压"); err != nil {
@@ -135,7 +135,7 @@ func TestTagManagerRefreshesOnFocusAndAfterEditingWithoutLosingDraft(t *testing.
 	s.SetWindowActive(true)
 	s.expect("稳压")
 	s.click("重命名 稳压")
-	s.fill("标签名称", "线性稳压")
+	s.fill("名称", "线性稳压")
 	if _, err := db.CreateTag(ctx, "高压"); err != nil {
 		t.Fatal(err)
 	}

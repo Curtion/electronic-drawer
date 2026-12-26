@@ -25,11 +25,11 @@ func TestLibraryCombinesStockAndKeywordsAndHighlightsTheChosenLocation(t *testin
 	s.expect("找到 1 项", "4.7uF")
 	s.leave("常用 · A1")
 	s.fill("搜索元器件库", "去耦 0.1uF")
-	s.expect("没有匹配的元器件")
+	s.expect("找到 0 项")
 	s.click("全部")
 	s.expect("找到 1 项", "CL10B104KB8NNNC", "耐压 50V", "介质 X7R", "常用 · A1", "备用 · AA18")
 	s.click("备用 · AA18")
-	s.expect("已选格子 AA18")
+	s.expect("格子 AA18", "查看详情")
 	cell, ok := s.AccessByRole(ui.RoleButton, "格子 AA18")
 	if !s.Checked("备用") || !s.Checked("格子 AA18") || !ok || cell.Offscreen || cell.Bounds != cell.UnclippedBounds {
 		t.Fatal("从元器件库跳转没有完整显示并高亮备用元件盒的 AA18")
@@ -67,7 +67,7 @@ func TestLibraryEditsUnplacedHistoryAndWarnsBeforeChangingSharedSpecifications(t
 	s.leave("保存规格")
 	s.expect("CC0603KRX7R9BB104", "常用 · A1", "备用 · AA18")
 	s.click("常用 · A1")
-	s.expect("已选格子 A1", "CC0603KRX7R9BB104")
+	s.expect("格子 A1", "CC0603KRX7R9BB104", "查看详情")
 }
 
 func TestLibraryEditsTagsAndFreeAttributesAndUpdatesTheOriginalSlot(t *testing.T) {
@@ -98,7 +98,7 @@ func TestLibraryEditsTagsAndFreeAttributesAndUpdatesTheOriginalSlot(t *testing.T
 	s.leave("保存规格")
 	s.expect("LED · 直插", "亮度 5mcd")
 	s.click("散件 · A1")
-	s.expect("已选格子 A1")
+	s.expect("格子 A1", "查看详情")
 	s.click("格子 A1")
 	s.expect("格子详情", "LED", "直插", "亮度", "5mcd")
 	if s.HasText("蓝色") || s.HasText("贴片") {
@@ -140,7 +140,10 @@ func TestLibraryDeletionListsAffectedSlotsAndRefreshesCountsAfterReconfirmation(
 	s.fill("搜索元器件库", "C14663")
 	s.expect("找到 1 项", "常用 · A1", "备用 · AA18")
 	s.click("删除")
-	s.expect("将清空以下 2 个格子：", "常用 · A1  ·  未计数量", "备用 · AA18  ·  ×12")
+	s.expect("将清空以下 2 个格子", "常用 · A1", "备用 · AA18  ·  ×12")
+	if s.HasText("未计数量") {
+		t.Fatal("未记录数量时不应显示「未计数量」")
+	}
 	if err := service.Place(t.Context(), first, *first.Component, new(9)); err != nil {
 		t.Fatal(err)
 	}
@@ -161,10 +164,10 @@ func TestLibraryDeletionListsAffectedSlotsAndRefreshesCountsAfterReconfirmation(
 	}
 	s.Key(0, ui.KeyEscape)
 	s.click("检索与筛选")
-	s.expect("包含未入盒")
+	s.expect("找到 3 项", "包含未入盒")
 	s.click("包含未入盒")
 	s.fill("全局搜索", "C14663")
-	s.expect("没有匹配的元器件")
+	s.expect("找到 0 项")
 }
 
 func TestLCSCCodeOpensTheOfficialLookupFromSlotLibraryAndSearch(t *testing.T) {
@@ -181,7 +184,7 @@ func TestLCSCCodeOpensTheOfficialLookupFromSlotLibraryAndSearch(t *testing.T) {
 	s.click("保存并连接")
 	s.expect("已连接")
 	s.click("元件盒")
-	s.expect("还没有元件盒")
+	s.expectEmptyBoxes()
 	s.newBox("电容", "1", "1")
 	s.expect("格子 A1")
 	s.click("格子 A1")

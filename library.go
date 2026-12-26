@@ -59,7 +59,6 @@ func (a *app) library() {
 			}
 			ui.Text(fmt.Sprintf("找到 %d 项", len(rows))).Style(subheading)
 			if len(rows) == 0 {
-				ui.Text("没有匹配的元器件").Style(muted)
 				return
 			}
 			trackWidth := scrollbar.TrackWidth
@@ -84,7 +83,7 @@ func (p *libraryPage) startEdit(c drawer.Component) {
 		return loadComponentCatalog(ctx, p.service)
 	}, func(catalog componentCatalog, err error) {
 		if err != nil {
-			p.message.Set("无法读取标签与参数，请检查网络后重试")
+			p.message.Set("无法读取标签与参数")
 			return
 		}
 		p.edit.Set(newComponentForm(&catalog, c))
@@ -134,17 +133,17 @@ func (p *libraryPage) confirmDelete(row *drawer.SearchResult, dialog ui.Element)
 	ui.ScrollView().Style(s.MaxHeight(300), s.Gap(8)).Children(func() {
 		ui.Text(componentSummary(row.Component)).Style(subheading, s.BreakAll(true))
 		if n := len(row.Locations); n > 0 {
-			ui.Text(fmt.Sprintf("将清空以下 %d 个格子：", n)).Style(s.TextColor(s.Palette.Danger), s.FontSize(13))
+			ui.Text(fmt.Sprintf("将清空以下 %d 个格子", n)).Style(s.TextColor(s.Palette.Danger), s.FontSize(13))
 			for _, loc := range row.Locations {
-				quantity := "未计数量"
+				location := loc.BoxName + " · " + loc.Coordinate()
 				if loc.Quantity != nil {
-					quantity = fmt.Sprintf("×%d", *loc.Quantity)
+					location += fmt.Sprintf("  ·  ×%d", *loc.Quantity)
 				}
-				ui.Text(loc.BoxName + " · " + loc.Coordinate() + "  ·  " + quantity).Style(s.Background(recessed), s.Radius(5), s.Padding(6, 10), s.FontSize(13), s.BreakAll(true))
+				ui.Text(location).Style(s.Background(recessed), s.Radius(5), s.Padding(6, 10), s.FontSize(13), s.BreakAll(true))
 			}
 		}
 	})
-	ui.Text("此操作无法撤销。").Style(muted)
+	ui.Text("此操作无法撤销").Style(muted)
 	ui.Row().Style(s.Gap(10), s.Justify(s.End)).Children(func() {
 		ui.Button("取消").Style(s.Height(34)).OnClick(func() { p.remove.Set(nil) })
 		ui.Button("确认删除").Style(s.Height(34), s.TextColor(s.Palette.Danger)).OnClick(func() {

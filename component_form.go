@@ -147,7 +147,7 @@ func (f *componentForm) fieldsWithQuantity(save func(), quantity *ui.Signal[stri
 				}
 			}
 			return matches
-		}).Query(f.tagInput).Label("标签").Placeholder("输入标签回车添加").Style(s.MinHeight(34), s.MinWidth(0))
+		}).Query(f.tagInput).Label("标签").Placeholder("输入后回车添加").Style(s.MinHeight(34), s.MinWidth(0))
 	})
 	ui.Row().Style(s.Gap(10)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(5)).Children(func() {
@@ -161,7 +161,7 @@ func (f *componentForm) fieldsWithQuantity(save func(), quantity *ui.Signal[stri
 			})
 			ui.Column().Style(s.Width(96), s.MinWidth(0), s.Gap(5)).Children(func() {
 				ui.Text("数量").Style(s.FontSize(13), s.SingleLine(true))
-				ui.TextInput(quantity).Placeholder("选填").OnSubmit(save).Label("数量").Style(inputStyle)
+				ui.TextInput(quantity).OnSubmit(save).Label("数量").Style(inputStyle)
 			})
 		} else {
 			specInput("封装", f.pkg, f.catalog.packages, "如 0603")
@@ -174,7 +174,7 @@ func (f *componentForm) fieldsWithQuantity(save func(), quantity *ui.Signal[stri
 			ui.TextInput(f.lcsc).Placeholder("如 C14663").Label("立创编号").Style(inputStyle)
 		})
 	})
-	field("备注", f.notes, "选填")
+	field("备注", f.notes, "")
 	f.attributeEditor()
 	return primaryValue
 }

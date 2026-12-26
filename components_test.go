@@ -27,7 +27,7 @@ func TestSlotEntryAcceptsGenericNameMultipleTagsAndATypedNewTag(t *testing.T) {
 	s.click("格子 A1")
 	s.expect("格子详情", "LED", "贴片", "指示灯")
 	s.Key(0, ui.KeyEscape)
-	s.click("标签管理")
+	s.click("标签")
 	s.expect("指示灯")
 }
 
@@ -59,7 +59,7 @@ func boxScreen(t *testing.T) screen {
 	t.Helper()
 	s := workspace(t)
 	s.click("元件盒")
-	s.expect("还没有元件盒")
+	s.expectEmptyBoxes()
 	s.newBox("散件", "6", "8")
 	s.expect("0 / 48")
 	return s
@@ -131,8 +131,8 @@ func TestSlotReuseSearchMatchesEquivalentValuesAndIgnoresStatusLabels(t *testing
 	s.fill("搜索元器件", "在盒")
 	s.expect("没有匹配的元器件")
 	s.fill("搜索元器件", "0.1uF 去耦")
-	s.expect("100nF  ·  CL10B104KB8NNNC", "选用此项")
-	s.click("选用此项")
+	s.expect("100nF  ·  CL10B104KB8NNNC", "选用")
+	s.click("选用")
 	s.expect("4 / 4")
 }
 
@@ -157,7 +157,7 @@ func TestSimilarNoticeAllowsReuseAndIntentionalDuplicateWithCustomPackage(t *tes
 			t.Fatal("相似候选应显示已有元器件的标签和参数")
 		}
 		if i == 0 {
-			s.click("选用此项")
+			s.click("选用")
 			s.expect("2 / 48")
 			if s.HasText("4700Ω") {
 				t.Fatal("复用不应创建新的主值记录")
@@ -177,7 +177,7 @@ func TestSimilarNoticeAllowsReuseAndIntentionalDuplicateWithCustomPackage(t *tes
 		t.Fatal("仍显示不匹配的复用结果")
 	}
 	s.fill("数量", "3")
-	s.click("选用此项")
+	s.click("选用")
 	s.expect("4 / 48", "×3")
 }
 
@@ -193,8 +193,8 @@ func TestSlotDetailsEditSharedSpecificationsOrReplaceOnlyThisSlotAndClearKeepsCa
 	s.expect("1 / 48")
 	s.click("格子 A2")
 	s.click("从库中选用")
-	s.expect("选用此项")
-	s.click("选用此项")
+	s.expect("4k7  ·  C123")
+	s.click("选用")
 	s.expect("2 / 48")
 	s.click("格子 A1")
 	s.expect("C123", "1%", "信号", "精度", "同时存放于 2 个格子", "更换元器件")
@@ -231,7 +231,7 @@ func TestSlotDetailsEditSharedSpecificationsOrReplaceOnlyThisSlotAndClearKeepsCa
 	s.click("从库中选用")
 	s.fill("搜索元器件", "C123")
 	s.expect("未入盒", "10k  ·  C123", "电阻", "精度 1%")
-	s.click("选用此项")
+	s.click("选用")
 	s.expect("2 / 48", "10k")
 }
 
@@ -245,12 +245,12 @@ func TestOccupiedBoxCannotShrinkAndDeletingItKeepsTheTaggedComponent(t *testing.
 	s.rightClick("散件")
 	s.click("编辑元件盒")
 	s.fill("行数", "5")
-	s.click("保存修改")
+	s.click("保存元件盒")
 	s.expect("请先移动或清空格子：F8")
 	s.click("取消")
 	s.rightClick("散件")
 	s.click("删除元件盒")
-	if !s.HasText("1 个已占格子") || !s.HasText("保留元器件库记录") {
+	if !s.HasText("1 个已占格子") || !s.HasText("元器件库中的规格仍会保留") {
 		t.Fatal("未明确提示删除已占格子的影响")
 	}
 	s.click("取消")
@@ -258,7 +258,8 @@ func TestOccupiedBoxCannotShrinkAndDeletingItKeepsTheTaggedComponent(t *testing.
 	s.rightClick("散件")
 	s.click("删除元件盒")
 	s.click("确认删除")
-	s.expect("还没有元件盒")
+	s.leave("散件")
+	s.expectEmptyBoxes()
 	s.newBox("新盒", "1", "2")
 	s.expect("0 / 2")
 	s.click("格子 A1")

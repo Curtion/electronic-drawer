@@ -163,7 +163,7 @@ func (f searchForm) filters(opts *ui.Async[drawer.FilterOptions]) {
 						}
 					}
 					return includeSelected(names, f.tags.Peek())
-				}).Label("标签").Placeholder("全部标签").Style(inputStyle)
+				}).Label("筛选标签").Placeholder("全部").Style(inputStyle)
 			})
 			ui.Column().Style(s.Gap(6)).Children(func() {
 				ui.Text("主值量纲").Style(muted)
@@ -186,7 +186,7 @@ func (f searchForm) filters(opts *ui.Async[drawer.FilterOptions]) {
 			})
 			ui.Dynamic(func() {
 				if opts.Err() != nil {
-					ui.Text("无法读取筛选项，请刷新").Style(s.TextColor(s.Palette.Danger), s.FontSize(13))
+					ui.Text("无法读取筛选项").Style(s.TextColor(s.Palette.Danger), s.FontSize(13))
 					return
 				}
 				data := options.Get()
@@ -271,11 +271,9 @@ func (a *app) searchResults(f searchForm, results *ui.Async[drawer.SearchResults
 				ui.Column().Style(panel, s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(12)).Children(func() {
 					ui.Icon(boxGlyph).Style(s.Width(40), s.Height(40), s.TextColor(accent))
 					if filtered {
-						ui.Text("没有匹配的元器件").Style(subheading)
-						ui.Button("清空条件").Style(s.Height(34)).OnClick(f.clearAll)
+						ui.Button("清空筛选").Style(s.Height(34)).OnClick(f.clearAll)
 						return
 					}
-					ui.Text("还没有在盒元器件").Style(subheading)
 					ui.PrimaryButton("前往元件盒").Style(primary).OnClick(func() { a.page.Set("元件盒") })
 				})
 				return

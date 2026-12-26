@@ -86,7 +86,7 @@ func (s screen) expect(texts ...string) {
 func TestFirstLaunchOffersBothConnectionForms(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://unused:unused@localhost:1/unused")
 	s := launch(t, t.TempDir())
-	s.expect("数据库连接设置", "PostgreSQL 连接串", "测试连接", "保存并连接")
+	s.expect("数据库连接", "PostgreSQL 连接串", "测试连接", "保存并连接")
 	s.click("分项填写")
 	s.expect("主机", "端口", "数据库名", "用户名", "密码", "SSL 模式", "verify-full")
 	s.fill("密码", "Secret123")
@@ -98,7 +98,7 @@ func TestFirstLaunchOffersBothConnectionForms(t *testing.T) {
 func TestSettingsWarnOnlyWhenRemoteConnectionAllowsPlaintext(t *testing.T) {
 	const warning = "明文传输"
 	s := launch(t, t.TempDir())
-	s.expect("数据库连接设置")
+	s.expect("数据库连接")
 
 	s.fill("PostgreSQL 连接串", "postgresql://user:pass@192.168.1.10:5432/drawer")
 	s.leave(warning)
@@ -315,7 +315,7 @@ func TestConnectionFailureCanBeCorrectedAndRetried(t *testing.T) {
 	s := launch(t, t.TempDir())
 	s.fill("PostgreSQL 连接串", "postgres://tester:Secret123@127.0.0.1:1/test?sslmode=require")
 	s.click("测试连接")
-	s.expect("连接失败", "主机", "重试")
+	s.expect("连接失败", "主机")
 	if s.HasText("Secret123") {
 		t.Fatal("错误泄露了密码")
 	}
@@ -336,21 +336,21 @@ func TestSavingConnectionOpensWorkspaceAndRestartsWithoutPrompt(t *testing.T) {
 		s.click("测试连接")
 		s.expect("连接成功")
 		s.click("保存并连接")
-		s.expect("检索与筛选", "元件盒", "元器件库", "标签管理", "数据库设置", "已连接")
+		s.expect("检索与筛选", "元件盒", "元器件库", "标签", "数据库连接", "已连接")
 		if s.HasText("分类管理") || s.HasText("大类") || s.HasText("子类") {
 			t.Fatal("导航栏和检索页不应保留旧分类入口")
 		}
-		s.click("标签管理")
+		s.click("标签")
 		s.expect("重命名 电阻", "重命名 磁珠")
 	})
 	t.Run("重启", func(t *testing.T) {
 		s := launch(t, dir)
-		s.expect("检索与筛选", "元件盒", "元器件库", "标签管理", "数据库设置", "已连接")
-		if s.HasText("数据库连接设置") {
+		s.expect("检索与筛选", "元件盒", "元器件库", "标签", "数据库连接", "已连接")
+		if s.HasText("保存并连接") {
 			t.Fatal("保存后仍要求配置数据库")
 		}
-		s.click("数据库设置")
-		s.expect("数据库连接设置", "测试连接")
+		s.click("数据库连接")
+		s.expect("数据库连接", "测试连接")
 	})
 }
 
@@ -390,14 +390,14 @@ func workspace(t *testing.T) screen {
 	s.click("测试连接")
 	s.expect("连接成功")
 	s.click("保存并连接")
-	s.expect("已连接", "数据库设置")
+	s.expect("已连接", "数据库连接")
 	return s
 }
 
 func TestReconnectChecksChangedDetailsBeforeReplacingWorkingConnection(t *testing.T) {
 	dsn := testdb.New(t)
 	s := workspace(t)
-	s.click("数据库设置")
+	s.click("数据库连接")
 	s.click("分项填写")
 	u, err := url.Parse(dsn)
 	if err != nil {
@@ -427,8 +427,8 @@ func TestReconnectChecksChangedDetailsBeforeReplacingWorkingConnection(t *testin
 	s.click("测试连接")
 	s.expect("连接成功")
 	s.click("保存并连接")
-	s.leave("数据库连接设置")
-	s.click("标签管理")
+	s.leave("保存并连接")
+	s.click("标签")
 	s.expect("重命名 电阻")
 }
 
@@ -456,7 +456,7 @@ func TestStartupCanRetryAfterSavedSchemaDisappears(t *testing.T) {
 		s.expect("已连接")
 	}) // The original test schema is removed as this simulated session ends.
 	s := launch(t, dir)
-	s.expect("连接失败", "数据库连接设置", "重试连接")
+	s.expect("连接失败", "数据库连接", "重试连接")
 	s.click("重试连接")
 	s.leave("正在连接")
 	s.expect("连接失败")

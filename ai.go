@@ -19,12 +19,12 @@ func (a *app) aiAccess() {
 		saved.Set(false)
 		n, err := strconv.ParseUint(strings.TrimSpace(port.Get()), 10, 16)
 		if err != nil || n == 0 {
-			problem.Set("HTTP 端口应为 1 到 65535 的整数")
+			problem.Set("端口应为 1 到 65535 的整数")
 			return
 		}
 		err = a.api.Listen(uint16(n), func(p uint16) error {
 			if err := a.store.SaveHTTPPort(p); err != nil {
-				return errors.New("无法保存端口，请检查本机配置目录的写入权限")
+				return errors.New("无法保存端口，请检查配置目录写入权限")
 			}
 			return nil
 		})
@@ -43,24 +43,23 @@ func (a *app) aiAccess() {
 		ui.Column().Style(panel, s.Padding(16), s.Gap(12)).Children(func() {
 			ui.Row().Style(s.Gap(12)).Children(func() {
 				ui.Show(func() bool { return address.Get() != "" }, func() {
-					ui.Text("本地 HTTP 服务运行中").Style(subheading)
+					ui.Text("本地服务运行中").Style(subheading)
 					ui.Text(address).Style(s.TextColor(accent))
 				}, func() {
-					ui.Text("本地 HTTP 服务未启动").Style(subheading)
+					ui.Text("本地服务未启动").Style(subheading)
 				})
 				ui.Spacer()
-				ui.Text("HTTP 端口")
+				ui.Text("端口")
 				ui.TextInput(port).OnChange(func() {
 					saved.Set(false)
 					problem.Set("")
-				}).OnSubmit(savePort).Label("HTTP 端口").Style(inputStyle, s.Width(90))
+				}).OnSubmit(savePort).Label("端口").Style(inputStyle, s.Width(90))
 				ui.Button("保存端口").Style(s.Height(34)).OnClick(savePort)
 			})
 			ui.Show(func() bool { return problem.Get() != "" }, func() {
 				ui.Text(problem).Style(s.TextColor(s.Palette.Danger))
 			})
 			ui.Show(saved, func() { ui.Text("端口已保存").Style(s.TextColor(accent)) })
-			ui.Text("仅监听本机回环，本机程序免令牌读写。").Style(muted)
 		})
 		ui.DynamicOn(address.Get, func(url string) {
 			if url != "" {
@@ -75,10 +74,10 @@ func (a *app) skillPreview(address string) {
 	copied := ui.NewSignal(false)
 	failed := ui.NewSignal(false)
 	ui.Row().Style(s.Gap(12)).Children(func() {
-		ui.Text("Markdown Skill").Style(subheading)
+		ui.Text("Skill").Style(subheading)
 		ui.Spacer()
-		ui.Show(copied, func() { ui.Text("复制成功").Style(s.TextColor(accent)) })
-		ui.Show(failed, func() { ui.Text("复制失败，请重试").Style(s.TextColor(s.Palette.Danger)) })
+		ui.Show(copied, func() { ui.Text("已复制").Style(s.TextColor(accent)) })
+		ui.Show(failed, func() { ui.Text("复制失败").Style(s.TextColor(s.Palette.Danger)) })
 		ui.PrimaryButton("复制 Skill").Style(primary).OnClick(func() {
 			copied.Set(false)
 			failed.Set(false)

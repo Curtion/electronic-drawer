@@ -44,11 +44,11 @@ func (p *boxPage) moveDialog(sourceSlot *drawer.Slot, dialog ui.Element) {
 			return p.service.Grid(ctx, b.ID)
 		}, func(grid drawer.BoxGrid, err error) {
 			if err != nil {
-				message.Set("无法读取目标元件盒，请检查网络后重试")
+				message.Set("无法读取目标元件盒")
 				return
 			}
 			if grid.Name != b.Name {
-				message.Set("目标元件盒已更改，请刷新后重试")
+				message.Set("目标元件盒已变更")
 				return
 			}
 			target.Set(&boxView{current: grid.Box, slots: grid.Slots})
@@ -81,7 +81,7 @@ func (p *boxPage) moveDialog(sourceSlot *drawer.Slot, dialog ui.Element) {
 			}
 		})
 		ui.Row().Style(s.Justify(s.End), s.Gap(10)).Children(func() {
-			ui.Button("取消互换").Style(s.Height(34)).OnClick(func() { pending.Set(nil) })
+			ui.Button("取消").Style(s.Height(34)).OnClick(func() { pending.Set(nil) })
 			ui.PrimaryButton("确认互换").Style(primary).OnClick(func() { pending.Set(nil); commit(to) })
 		})
 	})
@@ -89,7 +89,7 @@ func (p *boxPage) moveDialog(sourceSlot *drawer.Slot, dialog ui.Element) {
 		message.Set("")
 		switch {
 		case slot.ID == src.ID:
-			message.Set("目标是同一格子，无需操作")
+			message.Set("已是当前格子")
 		case slot.Component != nil:
 			pending.Set(slot)
 		default:
@@ -114,12 +114,8 @@ func (p *boxPage) moveDialog(sourceSlot *drawer.Slot, dialog ui.Element) {
 		}
 	})
 	ui.Row().Style(s.Gap(12), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-		ui.DynamicOn(message.Get, func(text string) {
-			if text == "" {
-				ui.Text("点空位移动，点已占格互换").Style(muted)
-			} else {
-				ui.Text(text).Style(s.TextColor(s.Palette.Danger), s.FontSize(13))
-			}
+		ui.Show(func() bool { return message.Get() != "" }, func() {
+			ui.Text(message).Style(s.TextColor(s.Palette.Danger), s.FontSize(13))
 		})
 		ui.Spacer()
 		ui.Button("取消").Style(s.Height(34)).Disabled(p.job.busy).OnClick(func() { p.moving.Set(nil) })

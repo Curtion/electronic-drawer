@@ -34,9 +34,9 @@ func newApp(dir string) *app {
 	config.IgnorePostgresEnvironment()
 	store := config.Store{Dir: dir}
 	saved, err := store.Load()
-	first, message := "数据库设置", ""
+	first, message := "数据库连接", ""
 	if err != nil {
-		message = "读取本机连接配置失败，请检查文件或重新配置"
+		message = "无法读取已保存的连接，请重新填写"
 	} else if saved != (config.Connection{}) {
 		first = ""
 	}
@@ -63,7 +63,7 @@ func (a *app) view() {
 	port, err := a.store.LoadHTTPPort(a.httpPort)
 	a.httpPort = port
 	if err != nil {
-		a.httpError = "无法读取 HTTP 端口配置，请重新保存端口"
+		a.httpError = "无法读取已保存的端口，请重新保存"
 	} else if err := a.api.Listen(port, nil); err != nil {
 		a.httpError = err.Error()
 	} else {
@@ -81,11 +81,11 @@ func (a *app) view() {
 					ui.Spacer()
 				case "AI 接入":
 					a.aiAccess()
-				case "数据库设置":
+				case "数据库连接":
 					a.settings()
 				case "元件盒":
 					a.boxes()
-				case "标签管理":
+				case "标签":
 					a.tags()
 				case "元器件库":
 					a.library()
@@ -116,7 +116,7 @@ func (a *app) open(c config.Connection, save bool) {
 		if save {
 			if err = a.store.Save(c); err != nil {
 				service.Close()
-				return nil, errors.New("无法保存连接，请检查本机用户配置目录的写入权限")
+				return nil, errors.New("无法保存连接，请检查配置目录写入权限")
 			}
 		}
 		// The window may close before a posted completion is delivered.
@@ -131,8 +131,8 @@ func (a *app) open(c config.Connection, save bool) {
 		}, nil
 	}, func(accept func(), err error) {
 		if err != nil {
-			a.message.Set("连接失败 · " + err.Error() + "，请重试")
-			a.page.Set("数据库设置")
+			a.message.Set("连接失败 · " + err.Error())
+			a.page.Set("数据库连接")
 			return
 		}
 		accept()

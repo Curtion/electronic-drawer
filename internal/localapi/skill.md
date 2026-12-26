@@ -4,7 +4,7 @@
 
 ## 先确认连接和已有命名
 
-1. GET /api/health 返回 address 和 database_connected。若未连接或其他接口返回 503，请用户先在桌面端「数据库设置」连接 PostgreSQL。不要索取连接串或密码。
+1. GET /api/health 返回 address 和 database_connected。若未连接或其他接口返回 503，请用户先在桌面端「数据库连接」连接 PostgreSQL。不要索取连接串或密码。
 2. GET /api/meta 返回 tags、packages、attributes。优先复用已有中文标签、封装和扩展参数名。GET /api/tags 返回标签数组，每项含 id、name 和关联元器件数 component_count。
 3. GET /api/boxes 返回元件盒数组，每项含 id、name、rows、cols 和已占格数 occupied。GET /api/boxes/{id} 还返回完整 slots 数组，使用实际数字 ID 替换 {id}。
 

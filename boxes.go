@@ -87,7 +87,6 @@ func (a *app) boxes() {
 			case len(v.list) == 0:
 				ui.Column().Style(panel, s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(14)).Children(func() {
 					ui.Icon(boxGlyph).Style(s.Width(40), s.Height(40), s.TextColor(accent))
-					ui.Text("还没有元件盒").Style(subheading)
 					p.newBoxButton()
 				})
 			default:
@@ -195,7 +194,7 @@ func (p *boxPage) read(ctx context.Context, id int64) (*boxView, error) {
 		return nil, err
 	}
 	if grid.ID == 0 {
-		return nil, fmt.Errorf("元件盒已删除，请刷新")
+		return nil, fmt.Errorf("元件盒已删除")
 	}
 	v.current, v.slots, list[index] = grid.Box, grid.Slots, grid.Box
 	v.catalog, err = loadComponentCatalog(ctx, p.service)
@@ -218,7 +217,7 @@ func (p *boxPage) refresh(background *task) {
 		if before != p.view.Peek() || p.job.busy.Peek() || !p.canRefresh() {
 			return
 		}
-		const warning = "自动刷新失败，请检查网络后刷新"
+		const warning = "无法刷新元件盒"
 		if err != nil {
 			p.message.Set(warning)
 			return
@@ -248,7 +247,7 @@ func (p *boxPage) reload(id, slotID int64, continuous bool) {
 		return p.read(ctx, id)
 	}, func(v *boxView, err error) {
 		if err != nil {
-			p.message.Set("无法读取元件盒，请检查网络后刷新")
+			p.message.Set("无法读取元件盒")
 			return
 		}
 		var selected *drawer.Slot
@@ -271,7 +270,7 @@ func (p *boxPage) reload(id, slotID int64, continuous bool) {
 		if p.target.componentID != 0 {
 			if selected == nil || selected.Component == nil || selected.Component.ID != p.target.componentID {
 				selected = nil
-				p.message.Set("存放位置已变更，请重新检索")
+				p.message.Set("存放位置已变更")
 			}
 			p.target = boxTarget{}
 		}
@@ -336,11 +335,11 @@ func (p *boxPage) requestDeleteBox(v *boxView, b drawer.Box) {
 		return p.service.Grid(ctx, b.ID)
 	}, func(grid drawer.BoxGrid, err error) {
 		if err != nil {
-			p.message.Set("无法读取元件盒，请检查网络后刷新")
+			p.message.Set("无法读取元件盒")
 			return
 		}
 		if grid.ID == 0 {
-			p.message.Set("元件盒已删除，请刷新")
+			p.message.Set("元件盒已删除")
 			return
 		}
 		p.deleting.Set(&deleteBoxTarget{box: grid.Box, slots: grid.Slots})
@@ -355,13 +354,16 @@ func (p *boxPage) confirmDeleteBox(target *deleteBoxTarget, dialog ui.Element) {
 			occupied++
 		}
 	}
-	message := fmt.Sprintf("将删除「%s」（%d 个格子），此操作无法撤销。", b.Name, b.Rows*b.Cols)
-	if occupied > 0 {
-		message = fmt.Sprintf("「%s」中有 %d 个已占格子。删除后仅解除绑定并保留元器件库记录，此操作无法撤销。", b.Name, occupied)
-	}
 	dialog.Label("删除元件盒？").Style(s.Width(420), s.Padding(20), s.Gap(14), s.Background(surface))
 	ui.Text("删除元件盒？").Style(heading)
-	ui.Text(message).Style(s.FontSize(13.5), s.BreakAll(true))
+	if occupied > 0 {
+		ui.Column().Style(s.Gap(4)).Children(func() {
+			ui.Text(fmt.Sprintf("「%s」中有 %d 个已占格子，删除后无法撤销", b.Name, occupied)).Style(s.FontSize(13.5), s.BreakAll(true))
+			ui.Text("元器件库中的规格仍会保留").Style(muted)
+		})
+	} else {
+		ui.Text(fmt.Sprintf("将删除「%s」，此操作无法撤销", b.Name)).Style(s.FontSize(13.5), s.BreakAll(true))
+	}
 	ui.Row().Style(s.Gap(10), s.Justify(s.End)).Children(func() {
 		ui.Button("取消").Style(s.Height(34)).Disabled(p.job.busy).OnClick(func() { p.deleting.Set(nil) })
 		ui.Button("确认删除").Style(s.Height(34), s.TextColor(s.Palette.Danger)).Disabled(p.job.busy).OnClick(func() {
@@ -374,7 +376,7 @@ func (p *boxPage) confirmDeleteBox(target *deleteBoxTarget, dialog ui.Element) {
 func (p *boxPage) confirmClearSlot(slot *drawer.Slot, dialog ui.Element) {
 	dialog.Label("清空格子 "+slot.Coordinate()+"？").Style(s.Width(400), s.Padding(20), s.Gap(14), s.Background(surface))
 	ui.Text("清空格子 " + slot.Coordinate() + "？").Style(heading)
-	ui.Text("将移除本格子中的元器件与数量，元器件库中仍保留该规格。").Style(s.FontSize(13.5))
+	ui.Text("元器件库中仍保留该规格").Style(s.FontSize(13.5))
 	ui.Row().Style(s.Gap(10), s.Justify(s.End)).Children(func() {
 		ui.Button("取消").Style(s.Height(34)).Disabled(p.job.busy).OnClick(func() { p.clearing.Set(nil) })
 		ui.Button("确认清空").Style(s.Height(34), s.TextColor(s.Palette.Danger)).Disabled(p.job.busy).OnClick(func() {
@@ -419,16 +421,16 @@ func (p *boxPage) editor(b *drawer.Box, dialog ui.Element) {
 			p.load(id, keepSlot)
 		})
 	}
-	title, submit := "新建元件盒", "创建"
+	title := "新建元件盒"
 	if b.ID != 0 {
-		title, submit = "编辑元件盒", "保存修改"
+		title = "编辑元件盒"
 	}
 	ui.Row().Style(s.Align(s.Center)).Children(func() {
 		ui.Text(title).Style(heading)
 		ui.Spacer()
 		closeButton(p.job.busy.Get, func() { p.edit.Set(nil) })
 	})
-	field("元件盒名称", name, "如 贴片电阻 01")
+	field("名称", name, "如 贴片电阻 01")
 	ui.Row().Style(s.Gap(12)).Children(func() {
 		field("行数", rows, "6")
 		field("列数", cols, "8")
@@ -436,7 +438,7 @@ func (p *boxPage) editor(b *drawer.Box, dialog ui.Element) {
 	ui.Show(func() bool { return message.Get() != "" }, func() { ui.Text(message).Style(s.TextColor(s.Palette.Danger), s.FontSize(13)) })
 	ui.Row().Style(s.Gap(10), s.Justify(s.End)).Children(func() {
 		ui.Button("取消").Disabled(p.job.busy).Style(s.Height(34)).OnClick(func() { p.edit.Set(nil) })
-		ui.PrimaryButton(submit).Disabled(p.job.busy).Style(primary).OnClick(save)
+		ui.PrimaryButton("保存元件盒").Disabled(p.job.busy).Style(primary).OnClick(save)
 	})
 }
 
@@ -459,13 +461,13 @@ func (p *boxPage) grid(v *boxView) {
 			}
 			ui.Divider()
 			ui.Row().Style(s.Gap(10), s.Height(28), s.Align(s.Center)).Children(func() {
-				ui.Text("已选格子 "+slot.Coordinate()).Style(coordBadge)
+				ui.Text(slot.Coordinate()).Style(coordBadge)
 				if c := slot.Component; c != nil {
 					ui.Text(componentPreview(*c)).Style(muted, s.SingleLine(true), s.MinWidth(0), s.Grow(1)).TooltipTruncated()
 				} else {
-					ui.Text("空格子").Style(muted, s.Grow(1))
+					ui.Spacer()
 				}
-				action := "录入"
+				action := "录入元器件"
 				if slot.Component != nil {
 					action = "查看详情"
 				}

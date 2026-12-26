@@ -57,9 +57,9 @@ func TestLongComponentPreviewKeepsTheSelectedCoordinateOnOneLine(t *testing.T) {
 	s.click("格子 A1")
 	s.expect("格子详情")
 	s.Key(0, ui.KeyEscape)
-	s.expect("已选格子 A1")
+	s.expect("查看详情")
 	s.Frame()
-	label, ok := s.AccessByRole(ui.RoleText, "已选格子 A1")
+	label, ok := s.AccessByRole(ui.RoleText, "A1")
 	if !ok || label.Offscreen || label.UnclippedBounds.H > 28 {
 		t.Fatalf("坐标应完整显示在预览行内，实际为 %+v", label.UnclippedBounds)
 	}
@@ -89,19 +89,25 @@ func TestBoxRefreshKeepsAnUnsubmittedDraftAndCatchesUpAfterClosing(t *testing.T)
 	}
 }
 
+func (s screen) expectEmptyBoxes() {
+	s.t.Helper()
+	s.expect("新建元件盒")
+	s.leave("刷新")
+}
+
 func (s screen) newBox(name, rows, cols string) {
 	s.t.Helper()
 	s.click("新建元件盒")
-	s.fill("元件盒名称", name)
+	s.fill("名称", name)
 	s.fill("行数", rows)
 	s.fill("列数", cols)
-	s.click("创建")
+	s.click("保存元件盒")
 }
 
 func TestCreatingBoxShowsItsLabelDimensionsAndUsage(t *testing.T) {
 	s := workspace(t)
 	s.click("元件盒")
-	s.expect("还没有元件盒")
+	s.expectEmptyBoxes()
 	s.newBox("  电阻 01  ", "6", "8")
 	s.expect("电阻 01", "6×8", "0 / 48")
 	if !s.HasExactText("电阻 01") || s.HasText("  电阻 01  ") {
@@ -115,24 +121,24 @@ func TestCreatingBoxShowsItsLabelDimensionsAndUsage(t *testing.T) {
 func TestBoxFormRejectsBlankDuplicateAndInvalidDimensionsWithoutClosing(t *testing.T) {
 	s := workspace(t)
 	s.click("元件盒")
-	s.expect("还没有元件盒")
+	s.expectEmptyBoxes()
 	s.newBox("　 ", "6", "8")
 	s.expect("请输入元件盒名称")
-	s.fill("元件盒名称", "电容")
+	s.fill("名称", "电容")
 	s.fill("行数", "0")
-	s.click("创建")
+	s.click("保存元件盒")
 	s.expect("行数和列数必须为正整数")
 	s.fill("行数", "6")
 	s.fill("列数", "1.5")
-	s.click("创建")
+	s.click("保存元件盒")
 	s.expect("行数和列数必须为正整数")
 	s.fill("列数", "8")
-	s.click("创建")
+	s.click("保存元件盒")
 	s.expect("0 / 48")
 	s.newBox(" 电容  ", "2", "3")
 	s.expect("元件盒名称已存在")
-	s.fill("元件盒名称", "电感")
-	s.click("创建")
+	s.fill("名称", "电感")
+	s.click("保存元件盒")
 	s.expect("电感", "电容", "0 / 6", "0 / 48")
 }
 
@@ -157,7 +163,7 @@ func TestLongModelKeepsFirstColumnClearOfRowHeader(t *testing.T) {
 func TestBoxGridHeadersAndSelectionFollowThePhysicalBox(t *testing.T) {
 	s := workspace(t)
 	s.click("元件盒")
-	s.expect("还没有元件盒")
+	s.expectEmptyBoxes()
 	s.newBox("电阻", "6", "8")
 	s.expect("0 / 48")
 	for _, header := range []string{"A", "B", "C", "D", "E", "F", "1", "2", "3", "4", "5", "6", "7", "8"} {
@@ -166,13 +172,16 @@ func TestBoxGridHeadersAndSelectionFollowThePhysicalBox(t *testing.T) {
 		}
 	}
 	s.click("格子 A1")
-	s.expect("录入元器件")
+	s.expect("保存到格子")
 	s.Key(0, ui.KeyEscape)
-	s.expect("已选格子 A1")
+	s.leave("保存到格子")
+	if !s.Checked("格子 A1") {
+		t.Fatal("未选中格子 A1")
+	}
 	s.click("格子 F8")
-	s.expect("录入元器件")
+	s.expect("保存到格子")
 	s.Key(0, ui.KeyEscape)
-	s.expect("已选格子 F8")
+	s.leave("保存到格子")
 	if s.Checked("格子 A1") || !s.Checked("格子 F8") {
 		t.Fatal("高亮没有跟随选中的格子")
 	}
@@ -181,20 +190,20 @@ func TestBoxGridHeadersAndSelectionFollowThePhysicalBox(t *testing.T) {
 func TestEditingBoxCanGrowPastZAndTrimBackToOneSlot(t *testing.T) {
 	s := workspace(t)
 	s.click("元件盒")
-	s.expect("还没有元件盒")
+	s.expectEmptyBoxes()
 	s.newBox("电感", "1", "1")
 	s.expect("0 / 1")
 	s.newBox("电阻", "2", "3")
 	s.expect("0 / 6")
 	s.rightClick("电阻")
 	s.click("编辑元件盒")
-	s.fill("元件盒名称", "  电感  ")
+	s.fill("名称", "  电感  ")
 	s.fill("行数", "27")
 	s.fill("列数", "12")
-	s.click("保存修改")
+	s.click("保存元件盒")
 	s.expect("元件盒名称已存在")
-	s.fill("元件盒名称", "  贴片电阻  ")
-	s.click("保存修改")
+	s.fill("名称", "  贴片电阻  ")
+	s.click("保存元件盒")
 	s.expect("贴片电阻", "27×12", "0 / 324", "格子 AA12")
 	if !s.HasExactText("Z") || !s.HasExactText("AA") || !s.HasExactText("贴片电阻") {
 		t.Fatal("缺少 Z、AA 表头或名称首尾仍有空白")
@@ -205,9 +214,9 @@ func TestEditingBoxCanGrowPastZAndTrimBackToOneSlot(t *testing.T) {
 	}
 	s.Scroll(grid.Center(), 5000, 5000)
 	s.click("格子 AA12")
-	s.expect("录入元器件")
+	s.expect("保存到格子")
 	s.Key(0, ui.KeyEscape)
-	s.expect("已选格子 AA12")
+	s.leave("保存到格子")
 	cell, ok := s.AccessByRole(ui.RoleButton, "格子 AA12")
 	if !ok || !fullyVisible(cell) {
 		t.Fatalf("滚动后 AA12 没有完全显示：%+v / %+v", cell.Bounds, cell.UnclippedBounds)
@@ -216,8 +225,8 @@ func TestEditingBoxCanGrowPastZAndTrimBackToOneSlot(t *testing.T) {
 	s.click("编辑元件盒")
 	s.fill("行数", "28")
 	s.fill("列数", "13")
-	s.click("保存修改")
-	s.expect("格子 AB13", "已选格子 AA12")
+	s.click("保存元件盒")
+	s.expect("格子 AB13")
 	cell, ok = s.AccessByRole(ui.RoleButton, "格子 AA12")
 	if !ok || !s.Checked("格子 AA12") || !fullyVisible(cell) {
 		t.Fatal("扩容后没有滚动到原有的选中格子")
@@ -226,7 +235,7 @@ func TestEditingBoxCanGrowPastZAndTrimBackToOneSlot(t *testing.T) {
 	s.click("编辑元件盒")
 	s.fill("行数", "1")
 	s.fill("列数", "1")
-	s.click("保存修改")
+	s.click("保存元件盒")
 	s.expect("1×1")
 	if s.HasText("格子 AA12") || s.HasText("格子 A2") || !s.HasText("格子 A1") {
 		t.Fatal("缩小元件盒后格子或选中状态错误")
@@ -236,7 +245,7 @@ func TestEditingBoxCanGrowPastZAndTrimBackToOneSlot(t *testing.T) {
 func TestDeletingOnlyTheSelectedBoxRefreshesTheListAndGrid(t *testing.T) {
 	s := workspace(t)
 	s.click("元件盒")
-	s.expect("还没有元件盒")
+	s.expectEmptyBoxes()
 	s.newBox("电阻", "3", "2")
 	s.expect("0 / 6")
 	s.newBox("电感", "1", "4")
@@ -258,7 +267,8 @@ func TestDeletingOnlyTheSelectedBoxRefreshesTheListAndGrid(t *testing.T) {
 	s.rightClick("电感")
 	s.click("删除元件盒")
 	s.click("确认删除")
-	s.expect("还没有元件盒")
+	s.leave("电感")
+	s.expectEmptyBoxes()
 }
 
 func TestBoxActionsUseContextMenuAndSlotDialogPreservesFullGridWidth(t *testing.T) {
