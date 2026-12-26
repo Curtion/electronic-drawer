@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"testing"
 	"time"
 
@@ -9,10 +10,19 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func fullyVisible(cell ui.AccessInfo) bool {
+	return !cell.Offscreen &&
+		math.Abs(float64(cell.Bounds.X-cell.UnclippedBounds.X)) < 1 &&
+		math.Abs(float64(cell.Bounds.Y-cell.UnclippedBounds.Y)) < 1 &&
+		math.Abs(float64(cell.Bounds.W-cell.UnclippedBounds.W)) < 1 &&
+		math.Abs(float64(cell.Bounds.H-cell.UnclippedBounds.H)) < 1
+}
+
 func TestDeleteConfirmationExpiresWhenAnotherDeviceRenamesOrResizesTheBox(t *testing.T) {
 	s, db, slot := searchScreen(t)
 	s.click("元件盒")
 	s.expect("格子 A1")
+	s.rightClick("常用")
 	s.click("删除元件盒")
 	s.expect("「常用」中有 4 个已占格子")
 	if _, err := db.SaveBox(t.Context(), drawer.Box{ID: slot.BoxID, Name: "已改名", Rows: 2, Cols: 4}); err != nil {
@@ -22,7 +32,7 @@ func TestDeleteConfirmationExpiresWhenAnotherDeviceRenamesOrResizesTheBox(t *tes
 	s.leave("确认删除")
 	s.expect("重新确认")
 	s.click("刷新")
-	s.expect("已改名", "已占  4 / 8")
+	s.expect("已改名", "4 / 8")
 }
 
 func TestLongComponentPreviewKeepsTheSelectedCoordinateOnOneLine(t *testing.T) {
@@ -45,6 +55,8 @@ func TestLongComponentPreviewKeepsTheSelectedCoordinateOnOneLine(t *testing.T) {
 	s.click("元件盒")
 	s.expect("格子 F8")
 	s.click("格子 A1")
+	s.expect("格子详情")
+	s.Key(0, ui.KeyEscape)
 	s.expect("已选格子 A1")
 	s.Frame()
 	label, ok := s.AccessByRole(ui.RoleText, "已选格子 A1")
@@ -58,7 +70,7 @@ func TestBoxRefreshKeepsAnUnsubmittedDraftAndCatchesUpAfterClosing(t *testing.T)
 	s.click("元件盒")
 	s.expect("格子 A1")
 	s.click("格子 A1")
-	s.click("编辑元器件")
+	s.click("编辑规格")
 	s.fill("型号 / 名称", "未保存的草稿")
 	s.SetWindowActive(false)
 	if _, err := db.SaveBox(t.Context(), drawer.Box{ID: first.BoxID, Name: "常用", Rows: 1, Cols: 5}); err != nil {
@@ -70,8 +82,8 @@ func TestBoxRefreshKeepsAnUnsubmittedDraftAndCatchesUpAfterClosing(t *testing.T)
 		t.Fatal("刷新丢失了型号草稿或焦点")
 	}
 	s.click("取消")
-	s.click("返回列表")
-	s.expect("格子 A5", "已占  4 / 5")
+	s.click("关闭")
+	s.expect("格子 A5", "4 / 5")
 	if !s.Checked("格子 A1") {
 		t.Fatal("刷新改变了原有的格子选择")
 	}
@@ -154,8 +166,12 @@ func TestBoxGridHeadersAndSelectionFollowThePhysicalBox(t *testing.T) {
 		}
 	}
 	s.click("格子 A1")
+	s.expect("录入元器件")
+	s.Key(0, ui.KeyEscape)
 	s.expect("已选格子 A1")
 	s.click("格子 F8")
+	s.expect("录入元器件")
+	s.Key(0, ui.KeyEscape)
 	s.expect("已选格子 F8")
 	if s.Checked("格子 A1") || !s.Checked("格子 F8") {
 		t.Fatal("高亮没有跟随选中的格子")
@@ -170,6 +186,7 @@ func TestEditingBoxCanGrowPastZAndTrimBackToOneSlot(t *testing.T) {
 	s.expect("0 / 1")
 	s.newBox("电阻", "2", "3")
 	s.expect("0 / 6")
+	s.rightClick("电阻")
 	s.click("编辑元件盒")
 	s.fill("元件盒名称", "  电感  ")
 	s.fill("行数", "27")
@@ -188,25 +205,29 @@ func TestEditingBoxCanGrowPastZAndTrimBackToOneSlot(t *testing.T) {
 	}
 	s.Scroll(grid.Center(), 5000, 5000)
 	s.click("格子 AA12")
+	s.expect("录入元器件")
+	s.Key(0, ui.KeyEscape)
 	s.expect("已选格子 AA12")
 	cell, ok := s.AccessByRole(ui.RoleButton, "格子 AA12")
-	if !ok || cell.Offscreen || cell.Bounds != cell.UnclippedBounds {
+	if !ok || !fullyVisible(cell) {
 		t.Fatalf("滚动后 AA12 没有完全显示：%+v / %+v", cell.Bounds, cell.UnclippedBounds)
 	}
+	s.rightClick("贴片电阻")
 	s.click("编辑元件盒")
 	s.fill("行数", "28")
 	s.fill("列数", "13")
 	s.click("保存修改")
 	s.expect("格子 AB13", "已选格子 AA12")
 	cell, ok = s.AccessByRole(ui.RoleButton, "格子 AA12")
-	if !ok || !s.Checked("格子 AA12") || cell.Offscreen || cell.Bounds != cell.UnclippedBounds {
+	if !ok || !s.Checked("格子 AA12") || !fullyVisible(cell) {
 		t.Fatal("扩容后没有滚动到原有的选中格子")
 	}
+	s.rightClick("贴片电阻")
 	s.click("编辑元件盒")
 	s.fill("行数", "1")
 	s.fill("列数", "1")
 	s.click("保存修改")
-	s.expect("1 行 × 1 列")
+	s.expect("1×1")
 	if s.HasText("格子 AA12") || s.HasText("格子 A2") || !s.HasText("格子 A1") {
 		t.Fatal("缩小元件盒后格子或选中状态错误")
 	}
@@ -222,9 +243,11 @@ func TestDeletingOnlyTheSelectedBoxRefreshesTheListAndGrid(t *testing.T) {
 	s.expect("0 / 4")
 	s.click("电阻")
 	s.expect("格子 C2")
+	s.rightClick("电阻")
 	s.click("删除元件盒")
 	s.click("取消")
 	s.expect("格子 C2")
+	s.rightClick("电阻")
 	s.click("删除元件盒")
 	s.click("确认删除")
 	s.leave("电阻")
@@ -232,7 +255,48 @@ func TestDeletingOnlyTheSelectedBoxRefreshesTheListAndGrid(t *testing.T) {
 	if s.HasText("格子 C2") {
 		t.Fatal("删除元件盒后仍展示旧网格")
 	}
+	s.rightClick("电感")
 	s.click("删除元件盒")
 	s.click("确认删除")
 	s.expect("还没有元件盒")
+}
+
+func TestBoxActionsUseContextMenuAndSlotDialogPreservesFullGridWidth(t *testing.T) {
+	s, _, _ := searchScreen(t)
+	s.click("元件盒")
+	s.expect("格子 A1", "常用", "备用")
+	if s.HasText("编辑元件盒") || s.HasText("删除元件盒") {
+		t.Fatal("未右键元件盒时不应持久显示编辑或删除元件盒按钮")
+	}
+	if s.HasText("点击空格子录入元器件") {
+		t.Fatal("空闲态不应展示多余的引导文案")
+	}
+	gridBefore, ok := s.Find("元件盒网格")
+	if !ok || gridBefore.W < 700 {
+		t.Fatalf("元件盒网格应占满右侧空间，实际宽度为 %+v", gridBefore)
+	}
+	// Clicking a slot opens a modal dialog without squeezing the grid underneath.
+	s.click("格子 A1")
+	s.expect("格子详情", "更换元器件", "编辑规格")
+	gridDuring, ok := s.Find("元件盒网格")
+	if !ok || gridDuring.W != gridBefore.W || gridDuring.X != gridBefore.X {
+		t.Fatalf("打开格子弹窗不应挤压或移动网格：before=%+v during=%+v", gridBefore, gridDuring)
+	}
+	s.Key(0, ui.KeyEscape)
+	s.leave("格子详情")
+
+	// Right-clicking an occupied slot opens quick actions directly.
+	s.rightClick("格子 A1")
+	s.click("编辑规格")
+	s.expect("保存规格")
+	s.click("取消")
+	s.leave("保存规格")
+
+	// Right-clicking an inactive box deletes that box without disturbing the active one.
+	s.rightClick("备用")
+	s.click("删除元件盒")
+	s.expect("「备用」中有 1 个已占格子")
+	s.click("确认删除")
+	s.leave("备用")
+	s.expect("常用", "格子 A1")
 }

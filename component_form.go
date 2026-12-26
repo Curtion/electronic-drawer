@@ -70,8 +70,8 @@ func componentDetails(c drawer.Component) string {
 }
 
 func sharedNotice(c drawer.Component) {
-	ui.Text(fmt.Sprintf("当前共用于 %d 个格子，修改将同步影响所有位置", len(c.SlotIDs))).
-		Style(s.TextColor(accent), s.Background(tint), s.FontSize(13), s.Padding(10), s.Radius(6))
+	ui.Text(fmt.Sprintf("共用于 %d 个格子，保存将同步更新", len(c.SlotIDs))).
+		Style(s.TextColor(accent), s.Background(tint), s.FontSize(13), s.Padding(8, 12), s.Radius(7))
 }
 
 type attributeRow struct {
@@ -125,15 +125,19 @@ func (f *componentForm) draft(warning *ui.Signal[string]) (drawer.Component, boo
 
 func specInput(label string, value *ui.Signal[string], options []string, placeholder string) {
 	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(6)).Children(func() {
-		ui.Text(label).Style(s.SingleLine(true))
+		ui.Text(label).Style(s.FontSize(13), s.SingleLine(true))
 		ui.Autocomplete(value, options, ui.AutocompleteOptions{OpenOnClick: true}).Placeholder(placeholder).Label(label).Style(inputStyle)
 	})
 }
 
 func (f *componentForm) fields(save func()) ui.Element {
+	return f.fieldsWithQuantity(save, nil)
+}
+
+func (f *componentForm) fieldsWithQuantity(save func(), quantity *ui.Signal[string]) ui.Element {
 	var primaryValue ui.Element
-	ui.Column().Style(s.Gap(6)).Children(func() {
-		ui.Text("标签")
+	ui.Column().Style(s.Gap(5)).Children(func() {
+		ui.Text("标签").Style(s.FontSize(13))
 		ui.TokenField(f.tags, func() []string {
 			query := strings.ToLower(strings.TrimSpace(f.tagInput.Get()))
 			var matches []string
@@ -143,29 +147,43 @@ func (f *componentForm) fields(save func()) ui.Element {
 				}
 			}
 			return matches
-		}).Query(f.tagInput).Label("标签").Placeholder("输入后回车添加").Style(s.MinHeight(34), s.MinWidth(0))
+		}).Query(f.tagInput).Label("标签").Placeholder("输入标签回车添加").Style(s.MinHeight(34), s.MinWidth(0))
 	})
 	ui.Row().Style(s.Gap(10)).Children(func() {
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(6)).Children(func() {
-			ui.Text("主值")
-			primaryValue = ui.TextInput(f.primaryValue).Placeholder("如 4k7").OnSubmit(save).Label("主值").Style(inputStyle)
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(5)).Children(func() {
+			ui.Text("主值").Style(s.FontSize(13))
+			primaryValue = ui.TextInput(f.primaryValue).Placeholder("如 4k7、100nF").OnSubmit(save).Label("主值").Style(inputStyle)
 		})
-		specInput("封装", f.pkg, f.catalog.packages, "如 0603")
+		if quantity != nil {
+			ui.Column().Style(s.Width(148), s.MinWidth(0), s.Gap(5)).Children(func() {
+				ui.Text("封装").Style(s.FontSize(13), s.SingleLine(true))
+				ui.Autocomplete(f.pkg, f.catalog.packages, ui.AutocompleteOptions{OpenOnClick: true}).Placeholder("如 0603").Label("封装").Style(inputStyle)
+			})
+			ui.Column().Style(s.Width(96), s.MinWidth(0), s.Gap(5)).Children(func() {
+				ui.Text("数量").Style(s.FontSize(13), s.SingleLine(true))
+				ui.TextInput(quantity).Placeholder("选填").OnSubmit(save).Label("数量").Style(inputStyle)
+			})
+		} else {
+			specInput("封装", f.pkg, f.catalog.packages, "如 0603")
+		}
 	})
-	field("型号 / 名称", f.model, "与主值至少填写一项")
 	ui.Row().Style(s.Gap(10)).Children(func() {
-		field("立创编号", f.lcsc, "如 C14663")
-		field("备注", f.notes, "选填")
+		field("型号 / 名称", f.model, "如 STM32F103C8T6、蓝光 LED")
+		ui.Column().Style(s.Width(156), s.MinWidth(0), s.Gap(5)).Children(func() {
+			ui.Text("立创编号").Style(s.FontSize(13), s.SingleLine(true))
+			ui.TextInput(f.lcsc).Placeholder("如 C14663").Label("立创编号").Style(inputStyle)
+		})
 	})
+	field("备注", f.notes, "选填")
 	f.attributeEditor()
 	return primaryValue
 }
 
 func (f *componentForm) attributeEditor() {
 	ui.Row().Style(s.Align(s.Center)).Children(func() {
-		ui.Text("扩展参数")
+		ui.Text("扩展参数").Style(s.FontSize(13))
 		ui.Spacer()
-		ui.Button("添加参数").OnClick(func() {
+		ui.Button("添加参数").Style(s.Height(28), s.Padding(0, 10)).OnClick(func() {
 			row := attributeRow{f.nextID, ui.NewSignal(""), ui.NewSignal("")}
 			f.nextID++
 			f.attrs.Set(append(slices.Clip(f.attrs.Peek()), row))

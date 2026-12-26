@@ -28,6 +28,15 @@ type searchForm struct {
 	choices                 *ui.Signal[map[string][]string]
 }
 
+func (f searchForm) clearAll() {
+	f.words.Set("")
+	f.history.Set(false)
+	f.tags.Set(nil)
+	f.choices.Set(map[string][]string{})
+	f.dimension.Set("")
+	f.clearRange()
+}
+
 func (f searchForm) clearRange() {
 	f.minimum.Set("")
 	f.maximum.Set("")
@@ -113,12 +122,18 @@ func (a *app) search() {
 	}, slices.Equal[[]string])
 	a.onHTTPWrite(nil, func() { ui.RefreshCoalesced(results); ui.RefreshCoalesced(opts) })
 	ui.Column().Style(pageStyle).Children(func() {
-		ui.Row().Style(s.Gap(16)).Children(func() {
+		ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
 			ui.Text("检索与筛选").Style(heading)
-			ui.SearchField(f.words).Placeholder("搜索型号、主值、标签或参数等，多个词用空格分隔").Label("全局搜索").Style(s.Grow(1), s.MinWidth(0), s.Height(36))
-			ui.Button("刷新").Style(s.Height(34)).OnClick(func() { ui.Refresh(results); ui.Refresh(opts) })
+			ui.SearchField(f.words).Placeholder("搜索型号、主值、封装或标签…").Label("全局搜索").Style(s.Grow(1), s.MinWidth(0), s.Height(36))
+			ui.ButtonBase().Label("刷新").Tooltip("刷新").Style(
+				s.Height(34), s.Width(34), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+				s.Background(surface), s.BorderWidth(1), s.BorderColor(line), s.TextColor(s.Palette.TextMuted),
+				s.Hover(s.Background(recessed), s.TextColor(s.Palette.Text)),
+			).OnClick(func() { ui.Refresh(results); ui.Refresh(opts) }).Children(func() {
+				ui.Icon(refreshGlyph).Style(s.Width(16), s.Height(16))
+			})
 		})
-		ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch), s.Gap(16)).Children(func() {
+		ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch), s.Gap(14)).Children(func() {
 			f.filters(opts)
 			a.searchResults(f, results)
 		})
@@ -127,24 +142,19 @@ func (a *app) search() {
 
 func (f searchForm) filters(opts *ui.Async[drawer.FilterOptions]) {
 	options := liveData(opts, nil)
-	ui.Column().Style(panel, s.Width(224), s.Padding(14), s.Gap(12)).Children(func() {
-		ui.Row().Children(func() {
-			ui.Text("筛选条件").Style(subheading)
+	ui.Column().Style(panel, s.Width(216), s.Padding(14), s.Gap(12)).Children(func() {
+		ui.Row().Style(s.Align(s.Center)).Children(func() {
+			ui.Text("筛选").Style(subheading)
 			ui.Spacer()
-			ui.ButtonBase().Label("清空筛选").Style(s.TextColor(accent), s.Padding(4, 6), s.Radius(4), s.Hover(s.Background(tint))).OnClick(func() {
-				f.words.Set("")
-				f.history.Set(false)
-				f.tags.Set(nil)
-				f.choices.Set(map[string][]string{})
-				f.dimension.Set("")
-				f.clearRange()
-			}).Children(func() { ui.Text("清空筛选").Style(s.FontSize(13)) })
+			ui.ButtonBase().Label("清空筛选").Style(s.TextColor(accent), s.Padding(4, 6), s.Radius(4), s.Hover(s.Background(tint))).OnClick(f.clearAll).Children(func() {
+				ui.Text("清空筛选").Style(s.FontSize(12.5))
+			})
 		})
 		// Keep the full drag target in the panel padding, clear of the filters.
 		trackWidth := scrollbar.TrackWidth
 		ui.ScrollView().Style(s.Gap(14), s.MinHeight(0), s.MarginRight(-trackWidth), s.PaddingRight(trackWidth)).Children(func() {
-			ui.Column().Style(s.Gap(7)).Children(func() {
-				ui.Text("标签 · 同时包含").Style(muted)
+			ui.Column().Style(s.Gap(6)).Children(func() {
+				ui.Text("标签").Style(muted)
 				ui.MultiSelect(f.tags, func() []string {
 					var names []string
 					for _, tag := range opts.Peek().Tags {
@@ -155,7 +165,7 @@ func (f searchForm) filters(opts *ui.Async[drawer.FilterOptions]) {
 					return includeSelected(names, f.tags.Peek())
 				}).Label("标签").Placeholder("全部标签").Style(inputStyle)
 			})
-			ui.Column().Style(s.Gap(7)).Children(func() {
+			ui.Column().Style(s.Gap(6)).Children(func() {
 				ui.Text("主值量纲").Style(muted)
 				kinds := append([]string{""}, value.Dimensions()...)
 				ui.SelectNamed(f.dimension, kinds, func(kind string) string { return kindLabels[kind] }).
@@ -165,18 +175,18 @@ func (f searchForm) filters(opts *ui.Async[drawer.FilterOptions]) {
 				if kind == "" {
 					return
 				}
-				ui.Column().Style(s.Gap(7)).Children(func() {
+				ui.Column().Style(s.Gap(6)).Children(func() {
 					ui.Text("主值区间 · " + kindLabels[kind]).Style(muted)
-					ui.Row().Style(s.Gap(6)).Children(func() {
-						ui.TextInput(f.minimum).Placeholder("下限").Label("主值下限").OnFocus(f.editingRange.Set).Style(s.Width(84), s.MinWidth(0), s.Height(32))
-						ui.Text("至").Style(muted)
-						ui.TextInput(f.maximum).Placeholder("上限").Label("主值上限").OnFocus(f.editingRange.Set).Style(s.Width(84), s.MinWidth(0), s.Height(32))
+					ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+						ui.TextInput(f.minimum).Placeholder("下限").Label("主值下限").OnFocus(f.editingRange.Set).Style(s.Grow(1), s.MinWidth(0), s.Height(32))
+						ui.Text("–").Style(muted)
+						ui.TextInput(f.maximum).Placeholder("上限").Label("主值上限").OnFocus(f.editingRange.Set).Style(s.Grow(1), s.MinWidth(0), s.Height(32))
 					})
 				})
 			})
 			ui.Dynamic(func() {
 				if opts.Err() != nil {
-					ui.Text("无法读取筛选项，请刷新").Style(s.TextColor(s.Palette.Danger))
+					ui.Text("无法读取筛选项，请刷新").Style(s.TextColor(s.Palette.Danger), s.FontSize(13))
 					return
 				}
 				data := options.Get()
@@ -210,13 +220,13 @@ func (f searchForm) choicesRow(key, label string, values []string) {
 	if len(values) == 0 {
 		return
 	}
-	ui.Column().Style(s.Gap(7)).Children(func() {
+	ui.Column().Style(s.Gap(6)).Children(func() {
 		ui.Text(label).Style(muted, s.BreakAll(true))
 		ui.Row().Style(s.Wrap(true), s.Gap(6)).Children(func() {
 			for _, v := range values {
 				ui.ButtonBase().Label(label+" "+v).Selected(func() bool { return slices.Contains(f.choices.Get()[key], v) }).
-					Style(s.Radius(5), s.Padding(5, 9), s.Background(canvas), s.BorderWidth(1), s.BorderColor(line),
-						s.Hover(s.BorderColor(accent)), s.Checked(s.Background(tint), s.TextColor(accent), s.BorderColor(accent))).
+					Style(s.Radius(5), s.Padding(4, 9), s.Background(recessed), s.BorderWidth(1), s.BorderColor(line),
+						s.Hover(s.BorderColor(tintBorder)), s.Checked(s.Background(tint), s.TextColor(accent), s.BorderColor(accent))).
 					OnClick(func() {
 						selections := maps.Clone(f.choices.Peek())
 						selected := slices.Clone(selections[key])
@@ -229,7 +239,7 @@ func (f searchForm) choicesRow(key, label string, values []string) {
 							}
 						}
 						f.choices.Set(selections)
-					}).Children(func() { ui.Text(v).Style(s.FontSize(13), s.BreakAll(true)) })
+					}).Children(func() { ui.Text(v).Style(s.FontSize(12.5), s.BreakAll(true)) })
 			}
 		})
 	})
@@ -237,41 +247,41 @@ func (f searchForm) choicesRow(key, label string, values []string) {
 
 func (a *app) searchResults(f searchForm, results *ui.Async[drawer.SearchResults]) {
 	matches := liveData(results, nil)
-	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(12)).Children(func() {
-		ui.Row().Style(s.Height(32), s.Gap(12)).Children(func() {
+	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(10)).Children(func() {
+		ui.Row().Style(s.Height(32), s.Gap(12), s.Align(s.Center)).Children(func() {
 			ui.Dynamic(func() {
 				if results.Err() == nil {
 					ui.Text(fmt.Sprintf("找到 %d 项", len(matches.Get().Rows))).Style(subheading)
 				}
 			})
 			ui.Spacer()
-			ui.Checkbox(f.history, "包含 0 格未入盒")
+			ui.Checkbox(f.history, "包含未入盒")
 			ui.Show(func() bool { return f.active.Get() != "" }, func() {
 				ui.Select(f.order, []string{"默认排序", "主值升序", "主值降序"}).Label("主值排序").Style(s.Width(116), s.MinWidth(0), s.Height(32))
 			})
 		})
 		ui.Dynamic(func() {
 			if err := results.Err(); err != nil {
-				ui.Text(err.Error()).Style(s.TextColor(s.Palette.Danger))
+				ui.Text(err.Error()).Style(s.TextColor(s.Palette.Danger), s.FontSize(13))
 				return
 			}
 			rows := matches.Get().Rows
 			if len(rows) == 0 {
 				filtered := f.words.Get() != "" || f.dimension.Get() != "" || f.minimum.Get() != "" || f.maximum.Get() != "" || len(f.tags.Get()) > 0 || len(f.choices.Get()) > 0
 				ui.Column().Style(panel, s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(12)).Children(func() {
-					ui.Icon(boxGlyph).Style(s.Width(42), s.Height(42), s.TextColor(accent))
+					ui.Icon(boxGlyph).Style(s.Width(40), s.Height(40), s.TextColor(accent))
 					if filtered {
 						ui.Text("没有匹配的元器件").Style(subheading)
-						ui.Text("试试减少关键词或清空筛选条件。").Style(muted)
+						ui.Button("清空条件").Style(s.Height(34)).OnClick(f.clearAll)
 						return
 					}
 					ui.Text("还没有在盒元器件").Style(subheading)
-					ui.Text("按实物创建元件盒，点击格子录入第一种元器件。").Style(muted)
 					ui.PrimaryButton("前往元件盒").Style(primary).OnClick(func() { a.page.Set("元件盒") })
 				})
 				return
 			}
-			ui.ScrollView().Style(s.MinHeight(0), s.Gap(10)).Children(func() {
+			trackWidth := scrollbar.TrackWidth
+			ui.ScrollView().Style(s.MinHeight(0), s.Gap(8), s.MarginRight(-trackWidth), s.PaddingRight(trackWidth)).Children(func() {
 				for _, row := range rows {
 					a.resultCard(row, nil)
 				}

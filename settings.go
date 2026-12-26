@@ -57,11 +57,8 @@ func (a *app) settings() {
 	}
 
 	ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(20)).Children(func() {
-		ui.Column().Style(panel, s.Width(548), s.Padding(28), s.Gap(18)).Children(func() {
-			ui.Column().Style(s.Gap(6)).Children(func() {
-				ui.Text("数据库连接设置").Style(heading)
-				ui.Text("连接个人 PostgreSQL 数据库，在多台设备间共享元器件。").Style(muted)
-			})
+		ui.Column().Style(panel, s.Width(536), s.Padding(26), s.Gap(16)).Children(func() {
+			ui.Text("数据库连接设置").Style(heading)
 			ui.Segmented(mode, "粘贴连接串", "分项填写").FillEqually().Label("连接方式")
 			ui.Show(func() bool { return mode.Get() == 0 }, func() {
 				ui.Column().Style(s.Gap(6)).Children(func() {

@@ -29,18 +29,24 @@ func (a *app) library() {
 	matches := liveData(results, ready)
 	a.onHTTPWrite(ready, func() { ui.RefreshCoalesced(results) })
 	ui.Column().Style(pageStyle).Children(func() {
-		ui.Row().Style(s.Gap(16)).Children(func() {
+		ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
 			ui.Text("元器件库").Style(heading)
-			ui.SearchField(words).Placeholder("搜索型号 / 名称、封装、主值或立创编号，多个词用空格分隔").Label("搜索元器件库").Style(s.Grow(1), s.MinWidth(0), s.Height(36))
-			ui.Button("刷新").Style(s.Height(34)).Disabled(p.job.busy).OnClick(func() { p.message.Set(""); ui.Refresh(results) })
+			ui.SearchField(words).Placeholder("搜索型号、主值、封装或立创编号…").Label("搜索元器件库").Style(s.Grow(1), s.MinWidth(0), s.Height(36))
+			ui.ButtonBase().Label("刷新").Tooltip("刷新").Disabled(p.job.busy).Style(
+				s.Height(34), s.Width(34), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+				s.Background(surface), s.BorderWidth(1), s.BorderColor(line), s.TextColor(s.Palette.TextMuted),
+				s.Hover(s.Background(recessed), s.TextColor(s.Palette.Text)),
+			).OnClick(func() { p.message.Set(""); ui.Refresh(results) }).Children(func() {
+				ui.Icon(refreshGlyph).Style(s.Width(16), s.Height(16))
+			})
 		})
-		ui.Row().Children(func() {
-			ui.Segmented(stock, "全部", "仅在盒", "仅 0 格未入盒").Label("在盒状态")
+		ui.Row().Style(s.Align(s.Center), s.Gap(12)).Children(func() {
+			ui.Segmented(stock, "全部", "在盒", "未入盒").Label("在盒状态")
 		})
-		ui.Show(func() bool { return p.message.Get() != "" }, func() { ui.Text(p.message).Style(s.TextColor(s.Palette.Danger)) })
+		ui.Show(func() bool { return p.message.Get() != "" }, func() { ui.Text(p.message).Style(s.TextColor(s.Palette.Danger), s.FontSize(13)) })
 		ui.Dynamic(func() {
 			if err := results.Err(); err != nil {
-				ui.Text(err.Error()).Style(s.TextColor(s.Palette.Danger))
+				ui.Text(err.Error()).Style(s.TextColor(s.Palette.Danger), s.FontSize(13))
 				return
 			}
 			scope := stock.Get()
@@ -56,11 +62,13 @@ func (a *app) library() {
 				ui.Text("没有匹配的元器件").Style(muted)
 				return
 			}
-			ui.ScrollView().Style(s.MinHeight(0), s.Gap(10)).Children(func() {
+			trackWidth := scrollbar.TrackWidth
+			ui.ScrollView().Style(s.MinHeight(0), s.Gap(8), s.MarginRight(-trackWidth), s.PaddingRight(trackWidth)).Children(func() {
 				for _, row := range rows {
-					a.resultCard(row, func() {
-						ui.Button("编辑").Disabled(p.job.busy).OnClick(func() { p.startEdit(row.Component) })
-						ui.Button("删除").Style(s.TextColor(s.Palette.Danger)).Disabled(p.job.busy).OnClick(func() { p.remove.Set(&row) })
+					item := row
+					a.resultCard(item, func() {
+						ui.Button("编辑").Disabled(p.job.busy).OnClick(func() { p.startEdit(item.Component) })
+						ui.Button("删除").Style(s.TextColor(s.Palette.Danger)).Disabled(p.job.busy).OnClick(func() { p.remove.Set(&item) })
 					})
 				}
 			})
@@ -83,9 +91,13 @@ func (p *libraryPage) startEdit(c drawer.Component) {
 	})
 }
 
-func (p *libraryPage) editor(f *componentForm, panel ui.Element) {
-	panel.Style(s.Width(470), s.MaxHeight(610), s.Background(surface), s.Padding(20), s.Gap(14))
-	ui.Text("编辑元器件").Style(heading)
+func (p *libraryPage) editor(f *componentForm, dialog ui.Element) {
+	dialog.Style(s.Width(500), s.MaxHeight(640), s.Background(surface), s.Padding(20), s.Gap(14))
+	ui.Row().Style(s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		ui.Text("编辑规格").Style(heading)
+		ui.Spacer()
+		closeButton(p.job.busy.Get, func() { p.edit.Set(nil) })
+	})
 	if len(f.original.SlotIDs) > 1 {
 		sharedNotice(f.original)
 	}
@@ -108,26 +120,27 @@ func (p *libraryPage) editor(f *componentForm, panel ui.Element) {
 		})
 	}
 	ui.ScrollView().Style(s.MinHeight(0), s.Gap(10), s.Padding(0, 6, 0, 0)).Children(func() { f.fields(save) })
-	ui.Show(func() bool { return warning.Get() != "" }, func() { ui.Text(warning).Style(s.TextColor(s.Palette.Danger)) })
-	ui.Row().Style(s.Gap(10), s.Justify(s.End)).Children(func() {
+	ui.Show(func() bool { return warning.Get() != "" }, func() { ui.Text(warning).Style(s.TextColor(s.Palette.Danger), s.FontSize(13)) })
+	ui.Divider()
+	ui.Row().Style(s.Gap(10), s.Justify(s.End), s.NoShrink(true)).Children(func() {
 		ui.Button("取消").Style(s.Height(34)).Disabled(p.job.busy).OnClick(func() { p.edit.Set(nil) })
 		ui.PrimaryButton("保存规格").Style(primary).Disabled(p.job.busy).OnClick(save)
 	})
 }
 
-func (p *libraryPage) confirmDelete(row *drawer.SearchResult, panel ui.Element) {
-	panel.Style(s.Width(460), s.Background(surface), s.Padding(20), s.Gap(14))
+func (p *libraryPage) confirmDelete(row *drawer.SearchResult, dialog ui.Element) {
+	dialog.Style(s.Width(460), s.Background(surface), s.Padding(20), s.Gap(14))
 	ui.Text("彻底删除元器件？").Style(heading)
-	ui.ScrollView().Style(s.MaxHeight(300), s.Gap(10)).Children(func() {
+	ui.ScrollView().Style(s.MaxHeight(300), s.Gap(8)).Children(func() {
 		ui.Text(componentSummary(row.Component)).Style(subheading, s.BreakAll(true))
 		if n := len(row.Locations); n > 0 {
-			ui.Text(fmt.Sprintf("将清空以下 %d 个格子的元器件和数量", n)).Style(s.TextColor(s.Palette.Danger))
+			ui.Text(fmt.Sprintf("将清空以下 %d 个格子：", n)).Style(s.TextColor(s.Palette.Danger), s.FontSize(13))
 			for _, loc := range row.Locations {
-				quantity := "数量未记录"
+				quantity := "未计数量"
 				if loc.Quantity != nil {
-					quantity = fmt.Sprintf("数量 %d", *loc.Quantity)
+					quantity = fmt.Sprintf("×%d", *loc.Quantity)
 				}
-				ui.Text(loc.BoxName + " · " + loc.Coordinate() + "  ·  " + quantity).Style(s.BreakAll(true))
+				ui.Text(loc.BoxName + " · " + loc.Coordinate() + "  ·  " + quantity).Style(s.Background(recessed), s.Radius(5), s.Padding(6, 10), s.FontSize(13), s.BreakAll(true))
 			}
 		}
 	})

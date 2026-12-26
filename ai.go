@@ -60,7 +60,7 @@ func (a *app) aiAccess() {
 				ui.Text(problem).Style(s.TextColor(s.Palette.Danger))
 			})
 			ui.Show(saved, func() { ui.Text("端口已保存").Style(s.TextColor(accent)) })
-			ui.Text("仅限受信任的本机环境。本机应用无需令牌即可读写库存。").Style(muted)
+			ui.Text("仅监听本机回环，本机程序免令牌读写。").Style(muted)
 		})
 		ui.DynamicOn(address.Get, func(url string) {
 			if url != "" {

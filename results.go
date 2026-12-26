@@ -10,14 +10,14 @@ import (
 )
 
 func lcscLink(code string, openURL func(string)) {
-	ui.Link(code, "").Style(s.TextColor(accent), s.Underline(true), s.MinWidth(0), s.BreakAll(true)).OnClick(func() {
+	ui.Link(code, "").Style(s.TextColor(accent), s.Underline(true), s.FontSize(13), s.MinWidth(0), s.BreakAll(true)).OnClick(func() {
 		openURL("https://so.szlcsc.com/global.html?k=" + url.QueryEscape(code))
 	})
 }
 
 func (a *app) resultCard(row drawer.SearchResult, actions func()) {
-	ui.Column().Style(panel, s.Padding(14, 16), s.Gap(10)).Children(func() {
-		ui.Row().Style(s.Gap(10)).Children(func() {
+	ui.Column().Style(panel, s.Padding(12, 16), s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
 			if row.PrimaryValueRaw != "" {
 				ui.Text(row.PrimaryValueRaw).Style(heading, s.BreakAll(true))
 			}
@@ -25,7 +25,7 @@ func (a *app) resultCard(row drawer.SearchResult, actions func()) {
 				ui.Text(row.Model).Style(subheading, s.BreakAll(true), s.MinWidth(0))
 			}
 			if row.Package != "" {
-				ui.Text(row.Package).Style(s.Background(canvas), s.FontSize(13), s.Radius(4), s.Padding(4, 8), s.BreakAll(true))
+				ui.Text(row.Package).Style(tagChip, s.BreakAll(true))
 			}
 			ui.Spacer()
 			if row.LCSCCode != "" {
@@ -38,21 +38,21 @@ func (a *app) resultCard(row drawer.SearchResult, actions func()) {
 		if details := componentDetails(row.Component); details != "" {
 			ui.Text(details).Style(muted, s.BreakAll(true))
 		}
-		ui.Row().Style(s.Wrap(true), s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Wrap(true), s.Gap(6)).Children(func() {
 			if len(row.Locations) == 0 {
-				ui.Text("0 格在盒").Style(muted, s.Background(canvas), s.Radius(6), s.Padding(6, 10))
+				ui.Text("未入盒").Style(muted, s.FontSize(12.5), s.Background(recessed), s.BorderWidth(1), s.BorderColor(line), s.Radius(6), s.Padding(4, 10))
 			}
 			for _, loc := range row.Locations {
 				label := loc.BoxName + " · " + loc.Coordinate()
-				ui.ButtonBase().Label(label).Style(s.Background(tint), s.TextColor(accent), s.Radius(6), s.Padding(6, 10), s.Gap(7),
-					s.Hover(s.Background(s.Hex("#00736a")), s.TextColor(s.Hex("#ffffff")))).OnClick(func() {
+				ui.ButtonBase().Label(label).Style(s.Background(tint), s.TextColor(accent), s.BorderWidth(1), s.BorderColor(tintBorder), s.Radius(6), s.Padding(5, 10), s.Gap(6), s.Align(s.Center),
+					s.Hover(s.Background(s.Hex("#0a6e62")), s.BorderColor(s.Hex("#0a6e62")), s.TextColor(s.Hex("#ffffff")))).OnClick(func() {
 					a.target = boxTarget{loc.BoxID, loc.ID, row.ID}
 					a.page.Set("元件盒")
 				}).Children(func() {
-					ui.Icon(boxGlyph).Style(s.Width(15), s.Height(15))
-					ui.Text(label).Style(s.FontWeight(s.Bold), s.BreakAll(true))
+					ui.Icon(boxGlyph).Style(s.Width(14), s.Height(14))
+					ui.Text(label).Style(s.FontSize(13), s.FontWeight(s.Bold), s.BreakAll(true))
 					if loc.Quantity != nil {
-						ui.Text(fmt.Sprintf("×%d", *loc.Quantity)).Style(s.FontSize(13))
+						ui.Text(fmt.Sprintf("×%d", *loc.Quantity)).Style(s.FontSize(12.5))
 					}
 				})
 			}

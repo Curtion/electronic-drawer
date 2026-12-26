@@ -25,7 +25,8 @@ func TestSlotEntryAcceptsGenericNameMultipleTagsAndATypedNewTag(t *testing.T) {
 	s.click("保存到格子")
 	s.expect("1 / 48", "蓝光 LED")
 	s.click("格子 A1")
-	s.expect("格子详情", "LED · 贴片 · 指示灯")
+	s.expect("格子详情", "LED", "贴片", "指示灯")
+	s.Key(0, ui.KeyEscape)
 	s.click("标签管理")
 	s.expect("指示灯")
 }
@@ -93,7 +94,7 @@ func TestSlotEntryPreservesDraftWhenBrowsingReuseAndValidatesFreeAttributes(t *t
 	s.expect("参数名重复")
 	s.fill("参数名 2", "介质")
 	s.fill("立创编号", "c14663")
-	s.click("从库中复用")
+	s.click("从库中选用")
 	s.click("新建元器件")
 	if !s.HasText("X7R") || !s.HasText("50V") || !s.HasExactText("电容") {
 		t.Fatal("查看元器件库后丢失了正在填写的标签或扩展参数")
@@ -113,6 +114,9 @@ func TestSlotEntryPreservesDraftWhenBrowsingReuseAndValidatesFreeAttributes(t *t
 	}
 	s.click("格子 A1")
 	s.expect("格子详情", "电容", "耐压", "50V", "介质", "X7R", "去耦", "C14663")
+	if s.HasText("同时存放于") {
+		t.Fatal("仅存放于单个格子时不应展示共用计数提示")
+	}
 }
 
 func TestSlotReuseSearchMatchesEquivalentValuesAndIgnoresStatusLabels(t *testing.T) {
@@ -123,13 +127,13 @@ func TestSlotReuseSearchMatchesEquivalentValuesAndIgnoresStatusLabels(t *testing
 	s.click("元件盒")
 	s.expect("格子 A1")
 	s.click("格子 A1")
-	s.click("从库中复用")
+	s.click("从库中选用")
 	s.fill("搜索元器件", "在盒")
 	s.expect("没有匹配的元器件")
 	s.fill("搜索元器件", "0.1uF 去耦")
-	s.expect("100nF  ·  CL10B104KB8NNNC", "复用此项")
-	s.click("复用此项")
-	s.expect("已占  4 / 4")
+	s.expect("100nF  ·  CL10B104KB8NNNC", "选用此项")
+	s.click("选用此项")
+	s.expect("4 / 4")
 }
 
 func TestSimilarNoticeAllowsReuseAndIntentionalDuplicateWithCustomPackage(t *testing.T) {
@@ -153,7 +157,7 @@ func TestSimilarNoticeAllowsReuseAndIntentionalDuplicateWithCustomPackage(t *tes
 			t.Fatal("相似候选应显示已有元器件的标签和参数")
 		}
 		if i == 0 {
-			s.click("复用此项")
+			s.click("选用此项")
 			s.expect("2 / 48")
 			if s.HasText("4700Ω") {
 				t.Fatal("复用不应创建新的主值记录")
@@ -164,7 +168,7 @@ func TestSimilarNoticeAllowsReuseAndIntentionalDuplicateWithCustomPackage(t *tes
 		}
 	}
 	s.click("格子 B1")
-	s.click("从库中复用")
+	s.click("从库中选用")
 	s.fill("搜索元器件", "MELF 4700")
 	s.expect("4700Ω  ·  MELF-0204", "4k7  ·  MELF-0204")
 	s.fill("搜索元器件", "排阻 MELF 4700")
@@ -173,7 +177,7 @@ func TestSimilarNoticeAllowsReuseAndIntentionalDuplicateWithCustomPackage(t *tes
 		t.Fatal("仍显示不匹配的复用结果")
 	}
 	s.fill("数量", "3")
-	s.click("复用此项")
+	s.click("选用此项")
 	s.expect("4 / 48", "×3")
 }
 
@@ -188,26 +192,26 @@ func TestSlotDetailsEditSharedSpecificationsOrReplaceOnlyThisSlotAndClearKeepsCa
 	s.click("保存到格子")
 	s.expect("1 / 48")
 	s.click("格子 A2")
-	s.click("从库中复用")
-	s.expect("复用此项")
-	s.click("复用此项")
+	s.click("从库中选用")
+	s.expect("选用此项")
+	s.click("选用此项")
 	s.expect("2 / 48")
 	s.click("格子 A1")
-	s.expect("C123", "1%", "信号", "精度")
+	s.expect("C123", "1%", "信号", "精度", "同时存放于 2 个格子", "更换元器件")
 	s.fill("数量", "20")
 	s.click("更新数量")
 	s.expect("×20")
 	s.click("格子 A1")
-	s.click("编辑元器件")
-	s.expect("当前共用于 2 个格子，修改将同步影响所有位置", "仅为本格子更换")
+	s.click("编辑规格")
+	s.expect("共用于 2 个格子，保存将同步更新", "改为更换本格")
 	s.fill("主值", "10k")
 	s.click("保存规格")
 	s.leave("保存规格")
 	s.expect("10k")
 	s.click("格子 A2")
-	s.expect("10k  ·  C123")
-	s.click("编辑元器件")
-	s.click("仅为本格子更换 / 新建元器件")
+	s.expect("10k", "C123")
+	s.click("编辑规格")
+	s.click("改为更换本格")
 	s.tag("电阻")
 	s.fill("主值", "20k")
 	s.click("保存到格子")
@@ -224,10 +228,10 @@ func TestSlotDetailsEditSharedSpecificationsOrReplaceOnlyThisSlotAndClearKeepsCa
 		t.Fatal("清空格子后仍有数量")
 	}
 	s.click("格子 A3")
-	s.click("从库中复用")
+	s.click("从库中选用")
 	s.fill("搜索元器件", "C123")
-	s.expect("0 格在盒", "10k  ·  C123", "电阻", "精度 1%")
-	s.click("复用此项")
+	s.expect("未入盒", "10k  ·  C123", "电阻", "精度 1%")
+	s.click("选用此项")
 	s.expect("2 / 48", "10k")
 }
 
@@ -238,23 +242,26 @@ func TestOccupiedBoxCannotShrinkAndDeletingItKeepsTheTaggedComponent(t *testing.
 	s.fill("主值", "1k")
 	s.click("保存到格子")
 	s.expect("1 / 48")
+	s.rightClick("散件")
 	s.click("编辑元件盒")
 	s.fill("行数", "5")
 	s.click("保存修改")
 	s.expect("请先移动或清空格子：F8")
 	s.click("取消")
+	s.rightClick("散件")
 	s.click("删除元件盒")
 	if !s.HasText("1 个已占格子") || !s.HasText("保留元器件库记录") {
 		t.Fatal("未明确提示删除已占格子的影响")
 	}
 	s.click("取消")
 	s.expect("1 / 48")
+	s.rightClick("散件")
 	s.click("删除元件盒")
 	s.click("确认删除")
 	s.expect("还没有元件盒")
 	s.newBox("新盒", "1", "2")
 	s.expect("0 / 2")
 	s.click("格子 A1")
-	s.click("从库中复用")
-	s.expect("0 格在盒", "1k", "电阻")
+	s.click("从库中选用")
+	s.expect("未入盒", "1k", "电阻")
 }

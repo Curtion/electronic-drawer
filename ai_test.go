@@ -365,10 +365,10 @@ func TestExternalBatchRefreshesGridAndSearchBeforeFirstPoll(t *testing.T) {
 	s.SetWindowActive(false)
 	s.Frame()
 	id := postInventory(t, base+"/boxes", `{"name":"外部入库","rows":2,"cols":2}`)
-	s.beforePoll(start, "外部入库", "已占  0 / 4")
+	s.beforePoll(start, "外部入库", "0 / 4")
 	url := fmt.Sprintf("%s/boxes/%d/slots/batch", base, id)
 	postInventory(t, url, `{"items":[{"coord":"A1","component":{"model":"稳压器"}},{"coord":"B2","component":{"model":"蓝灯"},"quantity":3}]}`)
-	s.beforePoll(start, "已占  2 / 4", "稳压器", "蓝灯", "×3")
+	s.beforePoll(start, "2 / 4", "稳压器", "蓝灯", "×3")
 
 	s.SetWindowActive(true)
 	start = s.Now()
@@ -386,7 +386,7 @@ func TestExternalWritesRefreshLibraryAndTagsAndLeaveBoxDraftUntouched(t *testing
 	s.click("元器件库")
 	s.beforePoll(start, "没有匹配的元器件")
 	postInventory(t, base+"/components", `{"model":"外部元器件"}`)
-	s.beforePoll(start, "外部元器件", "0 格在盒")
+	s.beforePoll(start, "外部元器件", "未入盒")
 
 	start = s.Now()
 	s.click("标签管理")
@@ -405,5 +405,5 @@ func TestExternalWritesRefreshLibraryAndTagsAndLeaveBoxDraftUntouched(t *testing
 		t.Fatal("外部写入打断元件盒编辑")
 	}
 	s.click("取消")
-	s.beforePoll(start, "外部元件盒", "已占  0 / 1")
+	s.beforePoll(start, "外部元件盒", "0 / 1")
 }

@@ -52,6 +52,13 @@ func (s screen) click(label string) {
 	}
 }
 
+func (s screen) rightClick(label string) {
+	s.t.Helper()
+	if err := s.RightClick(label); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
 func (s screen) fill(label, value string) {
 	s.t.Helper()
 	s.click(label)

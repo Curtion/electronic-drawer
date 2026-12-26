@@ -272,8 +272,8 @@ func TestSearchIncludesHistoryOnRequestAndRejectsStaleLocations(t *testing.T) {
 	}
 	s.fill("全局搜索", "4u7")
 	s.expect("没有匹配的元器件")
-	s.click("包含 0 格未入盒")
-	s.expect("4.7uF", "0 格在盒")
+	s.click("包含未入盒")
+	s.expect("4.7uF", "未入盒")
 	s.click("清空筛选")
 	s.expect("找到 3 项")
 	if s.HasText("4.7uF") {

@@ -51,6 +51,7 @@ func (a *app) view() {
 	a.connection = newTask()
 	a.changes = ui.NewSignal(0)
 	window := ui.Current()
+	window.SetMenuPresentation(ui.PopoverMenus)
 	light, dark := ui.LightTheme(), ui.DarkTheme()
 	light.ScrollbarStyle, dark.ScrollbarStyle = scrollbar, scrollbar
 	ui.Watch(window.Preferences, func(prefs, _ ui.Preferences) {

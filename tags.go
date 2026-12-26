@@ -43,11 +43,17 @@ func (a *app) tags() {
 	a.onHTTPWrite(ready, func() { ui.RefreshCoalesced(p.rows) })
 	ui.Column().Style(pageStyle).Children(func() {
 		pageHeader("标签管理", func() {
-			ui.Button("刷新").Style(s.Height(34)).OnClick(func() { ui.Refresh(p.rows) })
+			ui.ButtonBase().Label("刷新").Tooltip("刷新").Style(
+				s.Height(34), s.Width(34), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+				s.Background(surface), s.BorderWidth(1), s.BorderColor(line), s.TextColor(s.Palette.TextMuted),
+				s.Hover(s.Background(recessed), s.TextColor(s.Palette.Text)),
+			).OnClick(func() { ui.Refresh(p.rows) }).Children(func() {
+				ui.Icon(refreshGlyph).Style(s.Width(16), s.Height(16))
+			})
 			ui.PrimaryButton("新建标签").Style(primary).Disabled(p.job.busy).OnClick(func() { p.edit.Set(&tagDialog{action: createTag}) })
 		})
 		ui.Column().Style(panel, s.Grow(1), s.MinHeight(0)).Children(func() {
-			ui.Row().Style(s.Padding(14, 20), s.Gap(12)).Children(func() {
+			ui.Row().Style(s.Padding(12, 20), s.Gap(12)).Children(func() {
 				ui.Text("标签").Style(subheading, s.Grow(1))
 				ui.Text("关联元器件").Style(muted, s.Width(160))
 				ui.Text("操作").Style(muted, s.Width(220), s.TextAlign(s.End))
@@ -61,7 +67,7 @@ func (a *app) tags() {
 					}
 					rows := tags.Get()
 					if len(rows) == 0 {
-						ui.Text("还没有标签，点击「新建标签」开始。").Style(muted, s.Padding(16, 0))
+						ui.Text("还没有标签").Style(muted, s.Padding(16, 0))
 					}
 					for i := len(rows) - 1; i >= 0; i-- {
 						p.row(rows[i], len(rows) > 1)
@@ -77,8 +83,8 @@ func (a *app) tags() {
 }
 
 func (p *tagPage) row(tag drawer.Tag, canMerge bool) {
-	ui.Row().Style(s.Padding(10, 0), s.Gap(12), s.NoShrink(true)).Children(func() {
-		ui.Text(tag.Name).Style(subheading, s.Grow(1), s.MinWidth(0), s.BreakAll(true))
+	ui.Row().Style(s.Padding(10, 0), s.Gap(12), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		ui.Text(tag.Name).Style(subheading, s.FontSize(14.5), s.Grow(1), s.MinWidth(0), s.BreakAll(true))
 		ui.Text(fmt.Sprintf("%d 个元器件", tag.ComponentCount)).Style(muted, s.Width(160))
 		ui.Row().Style(s.Width(220), s.Justify(s.End), s.Gap(8)).Children(func() {
 			ui.Button("重命名").Label("重命名 " + tag.Name).Disabled(p.job.busy).OnClick(func() { p.edit.Set(&tagDialog{tag, renameTag}) })
@@ -90,8 +96,12 @@ func (p *tagPage) row(tag drawer.Tag, canMerge bool) {
 
 func (p *tagPage) editor(d *tagDialog, box ui.Element) {
 	title := [...]string{createTag: "新建标签", renameTag: "重命名标签", mergeTags: "合并标签", deleteTag: "删除标签"}[d.action]
-	box.Label(title).Style(s.Width(420), s.Gap(16), s.Background(surface))
-	ui.Text(title).Style(heading)
+	box.Label(title).Style(s.Width(420), s.Padding(20), s.Gap(14), s.Background(surface))
+	ui.Row().Style(s.Align(s.Center)).Children(func() {
+		ui.Text(title).Style(heading)
+		ui.Spacer()
+		closeButton(p.job.busy.Get, func() { p.edit.Set(nil) })
+	})
 	tag := d.tag
 	warning := ui.NewSignal("")
 	submit := func(write func(context.Context) error) {
@@ -114,13 +124,13 @@ func (p *tagPage) editor(d *tagDialog, box ui.Element) {
 	switch d.action {
 	case deleteTag:
 		action = "确认删除"
-		ui.Text(fmt.Sprintf("删除「%s」将解除 %d 个元器件与此标签的关联，保留元器件及其存放位置。", tag.Name, tag.ComponentCount)).Style(s.BreakAll(true))
+		ui.Text(fmt.Sprintf("删除「%s」将解除 %d 个元器件的关联，保留元器件本身。", tag.Name, tag.ComponentCount)).Style(s.FontSize(13.5), s.BreakAll(true))
 		save = func() {
 			submit(func(ctx context.Context) error { return p.service.ConfirmDeleteTag(ctx, tag) })
 		}
 	case mergeTags:
 		action = "确认合并"
-		ui.Text(fmt.Sprintf("将「%s」关联的 %d 个元器件转移到目标标签，并移除「%s」。已有的关联会自动去重。", tag.Name, tag.ComponentCount, tag.Name)).Style(muted, s.BreakAll(true))
+		ui.Text(fmt.Sprintf("将「%s」（%d 个元器件）合并至目标标签并删除。", tag.Name, tag.ComponentCount)).Style(muted, s.BreakAll(true))
 		var names []string
 		targets := map[string]drawer.Tag{}
 		for _, other := range p.rows.Peek() {
@@ -131,7 +141,7 @@ func (p *tagPage) editor(d *tagDialog, box ui.Element) {
 		}
 		target := ui.NewSignal("")
 		ui.Column().Style(s.Gap(6)).Children(func() {
-			ui.Text("目标标签")
+			ui.Text("目标标签").Style(s.FontSize(13))
 			ui.Combobox(target, names).Placeholder("输入或选择已有标签").Label("目标标签").Style(inputStyle).Disabled(p.job.busy)
 		})
 		save = func() {
@@ -155,11 +165,11 @@ func (p *tagPage) editor(d *tagDialog, box ui.Element) {
 			})
 		}
 		ui.Column().Style(s.Gap(6)).Children(func() {
-			ui.Text("标签名称")
+			ui.Text("标签名称").Style(s.FontSize(13))
 			ui.TextInput(name).OnSubmit(save).Label("标签名称").Style(inputStyle).Disabled(p.job.busy)
 		})
 	}
-	ui.Show(func() bool { return warning.Get() != "" }, func() { ui.Text(warning).Style(s.TextColor(s.Palette.Danger)) })
+	ui.Show(func() bool { return warning.Get() != "" }, func() { ui.Text(warning).Style(s.TextColor(s.Palette.Danger), s.FontSize(13)) })
 	ui.Row().Style(s.Gap(10), s.Justify(s.End)).Children(func() {
 		ui.Button("取消").Style(s.Height(34)).Disabled(p.job.busy).OnClick(func() { p.edit.Set(nil) })
 		if d.action == deleteTag {

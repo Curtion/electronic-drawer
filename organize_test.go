@@ -52,13 +52,13 @@ func TestContinuousEntrySkipsOccupiedSlotsAndKeepsOnlySeriesFields(t *testing.T)
 	s.fill("立创编号", "C123")
 	s.fill("备注", "上拉")
 	s.fill("数量", "30")
-	s.click("保存并继续录下一格")
+	s.click("连续录下一格")
 	s.click("保存到格子")
 	s.expect("已选格子 B1", "×30")
 	if !s.HasExactText("电阻") || !s.HasExactText("贴片") {
 		t.Fatal("应沿用两个标签")
 	}
-	if !s.Checked("格子 B1") || !s.Focused("主值") || !s.Checked("保存并继续录下一格") {
+	if !s.Checked("格子 B1") || !s.Focused("主值") || !s.Checked("连续录下一格") {
 		t.Fatal("应跳到 B1 并聚焦主值，继续录入")
 	}
 	for label, want := range map[string]string{"封装": "0603", "参数名 1": "功率", "参数值 1": "1/4W", "参数名 2": "精度", "参数值 2": "1%"} {
@@ -76,8 +76,10 @@ func TestContinuousEntrySkipsOccupiedSlotsAndKeepsOnlySeriesFields(t *testing.T)
 	s.Type("10k")
 	s.Key(0, ui.KeyEnter)
 	s.expect("已选格子 B2", "10k")
+	s.Key(0, ui.KeyEscape)
+	s.leave("连续录下一格")
 	s.click("格子 B1")
-	s.expect("10k  ·  0603", "1%", "1/4W", "电阻 · 贴片")
+	s.expect("10k", "0603", "1%", "1/4W", "电阻", "贴片")
 }
 
 func TestContinuousEntryWrapsValidatesAndStopsWhenTheBoxIsFull(t *testing.T) {
@@ -93,7 +95,7 @@ func TestContinuousEntryWrapsValidatesAndStopsWhenTheBoxIsFull(t *testing.T) {
 	s.fill("主值", "100nF")
 	s.fill("封装", "0603")
 	s.attribute(1, "介质", "X7R")
-	s.click("保存并继续录下一格")
+	s.click("连续录下一格")
 	s.click("保存到格子")
 	s.expect("已选格子 A1")
 	s.Key(0, ui.KeyEnter)
@@ -101,14 +103,14 @@ func TestContinuousEntryWrapsValidatesAndStopsWhenTheBoxIsFull(t *testing.T) {
 	s.Type("0.1uF")
 	s.Key(0, ui.KeyEnter)
 	s.expect("已有相似元器件", "100nF  ·  0603")
-	s.click("复用此项")
+	s.click("选用此项")
 	s.expect("已选格子 A2", "X7R")
 	s.Type("0.1μF")
 	s.Key(0, ui.KeyEnter)
 	s.expect("已有相似元器件", "2 格在盒")
 	s.click("仍然新建")
 	s.expect("本盒已录满", "3 / 3", "0 / 2", "0.1μF  ·  0603")
-	if s.HasText("保存并继续录下一格") || !s.Checked("格子 A2") {
+	if s.HasText("连续录下一格") || !s.Checked("格子 A2") {
 		t.Fatal("录满后应退出连续录入并选中最后保存的格子")
 	}
 }
@@ -123,13 +125,13 @@ func TestContinuousEntryCanStartFromAnExistingComponentAndBeTurnedOff(t *testing
 	s.click("保存到格子")
 	s.expect("1 / 48")
 	s.click("格子 A2")
-	s.click("从库中复用")
-	s.click("保存并继续录下一格")
-	s.expect("复用此项")
-	s.click("复用此项")
+	s.click("从库中选用")
+	s.click("连续录下一格")
+	s.expect("选用此项")
+	s.click("选用此项")
 	s.expect("已选格子 A3", "1%", "电阻")
 	s.Type("20k")
-	s.click("保存并继续录下一格")
+	s.click("连续录下一格")
 	s.click("保存到格子")
 	s.expect("3 / 48", "20k  ·  0402")
 }
@@ -162,7 +164,7 @@ func TestMovingToAnotherBoxRefreshesBothCountsAndSelectsTheDestination(t *testin
 		t.Fatal("没有定位到移动后的格子")
 	}
 	s.click("常用")
-	s.expect("1 行 × 2 列")
+	s.expect("1×2")
 	if s.HasText("10k") || s.HasText("×32") {
 		t.Fatal("移动后原格子仍显示旧内容")
 	}
@@ -212,7 +214,7 @@ func TestSwappingAcrossBoxesShowsBothSummariesAndWaitsForConfirmation(t *testing
 		t.Fatal("目标格子应显示带有零数量的电容")
 	}
 	s.click("工作台")
-	s.expect("1 行 × 2 列", "0805 ×42", "4k7")
+	s.expect("1×2", "0805 ×42", "4k7")
 	if s.HasText("100nF") {
 		t.Fatal("原格子仍显示旧规格")
 	}

@@ -22,32 +22,32 @@ var navigation = []struct {
 }
 
 func (a *app) sidebar(page string) {
-	ui.Column().Style(s.Width(184), s.Background(surface), s.Gap(5), s.Padding(22, 14, 16, 14)).Children(func() {
+	ui.Column().Style(s.Width(168), s.Background(surface), s.Gap(4), s.Padding(18, 12, 14, 12)).Children(func() {
 		brand()
-		ui.Box().Style(s.Height(20))
+		ui.Box().Style(s.Height(16))
 		for _, item := range navigation {
 			if a.service == nil && item.label != "数据库设置" && item.label != "AI 接入" {
 				continue
 			}
 			if item.label == "数据库设置" {
 				ui.Spacer()
-				ui.Row().Style(s.Padding(8, 12), s.Gap(8)).Children(func() {
+				ui.Row().Style(s.Padding(6, 10), s.Gap(7), s.Align(s.Center)).Children(func() {
 					status, color := "未连接 PostgreSQL", line
 					if a.service != nil {
 						status, color = "已连接 PostgreSQL", accent
 					}
-					ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(color))
-					ui.Text(status).Style(muted, s.FontSize(12))
+					ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(color), s.NoShrink(true))
+					ui.Text(status).Style(muted, s.FontSize(12), s.SingleLine(true))
 				})
 				ui.Divider()
 			}
 			ui.ButtonBase().Label(item.label).Style(
-				s.Height(40), s.Padding(0, 12), s.Radius(7), s.Gap(10), s.Justify(s.Start),
-				s.Hover(s.Background(canvas)),
+				s.Height(38), s.Padding(0, 10), s.Radius(7), s.Gap(9), s.Justify(s.Start), s.Align(s.Center),
+				s.Hover(s.Background(recessed)),
 				s.When(item.label == page, s.Background(tint), s.TextColor(accent), s.FontWeight(s.Bold)),
 			).Disabled(a.connection.busy).OnClick(func() { a.page.Set(item.label) }).Children(func() {
-				ui.Icon(item.glyph).Style(s.Width(18), s.Height(18))
-				ui.Text(item.label).Style(s.FontSize(14))
+				ui.Icon(item.glyph).Style(s.Width(17), s.Height(17))
+				ui.Text(item.label).Style(s.FontSize(13.5))
 			})
 		}
 	})
@@ -55,7 +55,7 @@ func (a *app) sidebar(page string) {
 }
 
 func pageHeader(label string, actions func()) {
-	ui.Row().Style(s.Gap(12)).Children(func() {
+	ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
 		ui.Text(label).Style(heading)
 		ui.Spacer()
 		if actions != nil {
@@ -64,4 +64,4 @@ func pageHeader(label string, actions func()) {
 	})
 }
 
-var pageStyle = s.Of(s.Grow(1), s.MinHeight(0), s.Padding(22), s.Gap(16))
+var pageStyle = s.Of(s.Grow(1), s.MinHeight(0), s.Padding(18, 20), s.Gap(14))
