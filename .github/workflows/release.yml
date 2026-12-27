@@ -1,0 +1,215 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag (e.g. v1.2.3 or v1.2.3-rc.1)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  tag:
+    if: github.event_name == 'workflow_dispatch' || !github.event.deleted
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      version: ${{ steps.resolve.outputs.version }}
+      prerelease: ${{ steps.resolve.outputs.prerelease }}
+      commit: ${{ steps.resolve.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Validate the version and pin the tag to its commit
+        id: resolve
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $number = '(?:0|[1-9][0-9]*)'
+          $pre = "(?:$number|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
+          $meta = '[0-9A-Za-z-]+'
+          if ($env:TAG -cnotmatch "\Av$number\.$number\.$number(?<pre>-$pre(?:\.$pre)*)?(?:\+$meta(?:\.$meta)*)?\z") {
+              throw "Invalid semantic version tag: $env:TAG"
+          }
+          $prerelease = [bool]$Matches.pre
+          git fetch --no-tags --depth=1 origin "refs/tags/$env:TAG"
+          $commit = git rev-parse 'FETCH_HEAD^{commit}'
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and
+              ($env:GITHUB_REF -cne "refs/tags/$env:TAG" -or $commit -ne (git rev-parse HEAD))) {
+              throw "The selected tag differs or has moved."
+          }
+          "tag=$env:TAG" >> $env:GITHUB_OUTPUT
+          "version=$($env:TAG.Substring(1))" >> $env:GITHUB_OUTPUT
+          "prerelease=$($prerelease.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "commit=$commit" >> $env:GITHUB_OUTPUT
+
+  test:
+    needs: tag
+    uses: ./.github/workflows/test.yml
+    with:
+      commit: ${{ needs.tag.outputs.commit }}
+
+  build:
+    needs: [tag, test]
+    runs-on: windows-latest
+    outputs:
+      assets: ${{ steps.validate.outputs.assets }}
+    env:
+      VERSION: ${{ needs.tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.tag.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Build and sign the portable Windows release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:MYGO_UPDATER_PRIVATE_KEY)) {
+              throw 'Set the MYGO_UPDATER_PRIVATE_KEY repository secret before releasing.'
+          }
+          go tool mygo build -platform windows/amd64 -skip-installer -version $env:VERSION
+      - name: Validate the signed manifest and release assets
+        id: validate
+        working-directory: build/windows-amd64
+        run: |
+          $base = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/download/v$env:VERSION"
+          $archive = "electronic-drawer-$env:VERSION-windows-amd64.tar.gz"
+          $manifest = Get-Content -Raw update-windows-amd64.json | ConvertFrom-Json
+          if ($manifest.version -cne $env:VERSION -or $manifest.deltas.Count -gt 3) {
+              throw 'Unexpected update version or number of deltas.'
+          }
+
+          $files = Get-ChildItem -File | Where-Object Name -ne '.mygo-files'
+          function Test-SignedAsset($entry, $name) {
+              $file = $files | Where-Object Name -CEQ $name
+              if (!$file -or $entry.url -cne "$base/$name" -or $file.Length -ne $entry.size -or
+                  [string]::IsNullOrWhiteSpace($entry.signature) -or [string]::IsNullOrWhiteSpace($entry.signature2)) {
+                  throw "Invalid update metadata for $name"
+              }
+          }
+          Test-SignedAsset $manifest $archive
+          $expected = @('electronic-drawer.exe', $archive, 'update-windows-amd64.json')
+          foreach ($delta in $manifest.deltas) {
+              $name = "electronic-drawer-$($delta.from)-to-$env:VERSION-windows-amd64.delta"
+              Test-SignedAsset $delta $name
+              $expected += $name
+          }
+          if (($files | Where-Object Length -EQ 0) -or (Compare-Object $expected $files.Name -CaseSensitive)) {
+              throw 'Missing, empty or unexpected release asset.'
+          }
+          $hashes = @{}
+          foreach ($file in $files) {
+              $hashes[$file.Name] = (Get-FileHash -LiteralPath $file.FullName).Hash
+          }
+          "assets=$($hashes | ConvertTo-Json -Compress)" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-amd64
+          path: |
+            build/windows-amd64/*
+            !build/windows-amd64/.mygo-files
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    needs: [tag, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ needs.tag.outputs.tag }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.tag.outputs.commit }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-amd64
+          path: assets
+      - name: Upload to a draft and publish only after verification
+        working-directory: assets
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.tag.outputs.tag }}
+          COMMIT: ${{ needs.tag.outputs.commit }}
+          PRERELEASE: ${{ needs.tag.outputs.prerelease }}
+          ASSETS: ${{ needs.build.outputs.assets }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $files = Get-ChildItem -File
+          $hashes = $env:ASSETS | ConvertFrom-Json -AsHashtable
+          if (!$hashes -or $files.Count -ne $hashes.Count) {
+              throw 'Downloaded assets differ from the validated build.'
+          }
+          foreach ($file in $files) {
+              if ($hashes[$file.Name] -ne (Get-FileHash -LiteralPath $file.FullName).Hash) {
+                  throw "Unexpected file or checksum: $($file.Name)"
+              }
+          }
+
+          function Confirm-Tag {
+              git fetch --no-tags --depth=1 origin "refs/tags/$env:TAG"
+              if ((git rev-parse 'FETCH_HEAD^{commit}') -ne $env:COMMIT) {
+                  throw 'The release tag moved after testing.'
+              }
+          }
+          Confirm-Tag
+          $PSNativeCommandUseErrorActionPreference = $false
+          $draft = gh release view $env:TAG --json 'isDraft,tagName,assets' | ConvertFrom-Json
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($LASTEXITCODE -ne 0) {
+              gh release create $env:TAG --verify-tag --target $env:COMMIT --generate-notes --draft --prerelease=$env:PRERELEASE
+          } elseif (!$draft.isDraft -or $draft.tagName -cne $env:TAG) {
+              throw 'Expected a draft for the selected tag.'
+          } else {
+              # A retry can build fewer deltas if an older archive is unavailable.
+              $number = '(?:0|[1-9][0-9]*)'
+              $pre = "(?:$number|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
+              $meta = '[0-9A-Za-z-]+'
+              $from = "$number\.$number\.$number(?:-$pre(?:\.$pre)*)?(?:\+$meta(?:\.$meta)*)?"
+              $to = [regex]::Escape($env:TAG.Substring(1))
+              foreach ($asset in $draft.assets) {
+                  if ($asset.name -cmatch "\Aelectronic-drawer-$from-to-$to-windows-amd64\.delta\z" -and
+                      $asset.name -cnotin $files.Name) {
+                      gh release delete-asset $env:TAG $asset.name --yes
+                  }
+              }
+          }
+
+          $manifest = 'update-windows-amd64.json'
+          $payload = ($files | Where-Object Name -ne $manifest).Name
+          gh release upload $env:TAG @payload --clobber
+          gh release upload $env:TAG $manifest --clobber
+
+          $release = gh release view $env:TAG --json 'isDraft,assets' | ConvertFrom-Json
+          if (!$release.isDraft -or $release.assets.Count -ne $files.Count) {
+              throw 'Expected a draft with exactly the built assets.'
+          }
+          foreach ($file in $files) {
+              $asset = $release.assets | Where-Object name -CEQ $file.Name
+              if ($asset.state -cne 'uploaded' -or $asset.size -le 0 -or $asset.size -ne $file.Length) {
+                  throw "Incomplete upload: $($file.Name)"
+              }
+          }
+          Confirm-Tag
+          if ($env:PRERELEASE -eq 'true') {
+              gh release edit $env:TAG --draft=false --prerelease --latest=false
+          } else {
+              gh release edit $env:TAG --draft=false --prerelease=false
+          }

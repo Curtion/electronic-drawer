@@ -15,35 +15,49 @@ import (
 )
 
 type app struct {
-	store      config.Store
-	api        localapi.Server
-	changes    *ui.Signal[int]
-	httpPort   uint16
-	httpError  string
-	saved      config.Connection
-	service    *drawer.Service
-	page       *ui.Signal[string]
-	message    *ui.Signal[string]
-	connection *task
-	openURL    func(string)
-	copyText   func(string, func(error))
-	target     boxTarget
+	store          config.Store
+	api            localapi.Server
+	changes        *ui.Signal[int]
+	httpPort       uint16
+	httpError      string
+	saved          config.Connection
+	service        *drawer.Service
+	page           *ui.Signal[pageID]
+	message        *ui.Signal[string]
+	theme          *ui.Signal[int]
+	themeError     *ui.Signal[string]
+	setThemeSource func(mygo.ThemeSource)
+	connection     *task
+	updates        *updater
+	relaunch       func()
+	openURL        func(string)
+	copyText       func(string, func(error))
+	target         boxTarget
 }
 
 func newApp(dir string) *app {
 	config.IgnorePostgresEnvironment()
 	store := config.Store{Dir: dir}
 	saved, err := store.Load()
-	first, message := "数据库连接", ""
+	first, message := pageSettings, ""
 	if err != nil {
 		message = "无法读取已保存的连接，请重新填写"
 	} else if saved != (config.Connection{}) {
-		first = ""
+		first = pageConnecting
+	}
+	theme, err := store.LoadTheme()
+	themeError := ""
+	if err != nil {
+		themeError = "无法读取已保存的主题，请重新选择"
 	}
 	return &app{
 		httpPort: config.DefaultHTTPPort, store: store, saved: saved, page: ui.NewSignal(first), message: ui.NewSignal(message),
-		openURL:  func(url string) { ui.Current().OpenURL(url) },
-		copyText: func(text string, done func(error)) { ui.Current().WriteClipboardThen(text, done) },
+		theme:      ui.NewSignal(themeIndex(mygo.ThemeSource(theme))),
+		themeError: ui.NewSignal(themeError),
+		updates:    newUpdater(),
+		relaunch:   func() { mygo.App.Relaunch() },
+		openURL:    func(url string) { ui.Current().OpenURL(url) },
+		copyText:   func(text string, done func(error)) { ui.Current().WriteClipboardThen(text, done) },
 	}
 }
 
@@ -54,8 +68,21 @@ func (a *app) view() {
 	window.SetMenuPresentation(ui.PopoverMenus)
 	light, dark := ui.LightTheme(), ui.DarkTheme()
 	light.ScrollbarStyle, dark.ScrollbarStyle = scrollbar, scrollbar
-	ui.Watch(window.Preferences, func(prefs, _ ui.Preferences) {
-		window.SetThemes(light.WithPreferences(prefs), dark.WithPreferences(prefs))
+	type appearance struct {
+		source mygo.ThemeSource
+		prefs  ui.Preferences
+	}
+	ui.Watch(func() appearance {
+		return appearance{themeOptions[a.theme.Get()].source, window.Preferences()}
+	}, func(current, _ appearance) {
+		switch current.source {
+		case mygo.ThemeLight:
+			window.SetTheme(light.WithPreferences(current.prefs))
+		case mygo.ThemeDark:
+			window.SetTheme(dark.WithPreferences(current.prefs))
+		default:
+			window.SetThemes(light.WithPreferences(current.prefs), dark.WithPreferences(current.prefs))
+		}
 	})
 	a.api.OnWrite = func() {
 		window.Post(func() { a.changes.Set(a.changes.Peek() + 1) })
@@ -70,32 +97,34 @@ func (a *app) view() {
 		a.httpPort = a.api.Port()
 	}
 	ui.OnCleanup(a.api.Close)
+	a.updates.start(a.restartForUpdate)
 	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(canvas), s.Align(s.Stretch)).Children(func() {
-		ui.DynamicOn(a.page.Get, func(page string) {
+		ui.DynamicOn(a.page.Get, func(page pageID) {
 			a.sidebar(page)
 			ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+				a.updateBanner()
 				switch page {
-				case "":
+				case pageConnecting:
 					ui.Spacer()
 					ui.Text("正在连接数据库…").Style(muted, s.TextAlign(s.Center))
 					ui.Spacer()
-				case "AI 接入":
+				case pageAI:
 					a.aiAccess()
-				case "数据库连接":
+				case pageSettings:
 					a.settings()
-				case "元件盒":
+				case pageBoxes:
 					a.boxes()
-				case "标签":
+				case pageTags:
 					a.tags()
-				case "元器件库":
+				case pageLibrary:
 					a.library()
-				case "检索与筛选":
+				case pageSearch:
 					a.search()
 				}
 			})
 		})
 	})
-	if a.page.Peek() == "" {
+	if a.page.Peek() == pageConnecting {
 		window.Post(func() { a.open(a.saved, false) })
 	}
 }
@@ -127,12 +156,12 @@ func (a *app) open(c config.Connection, save bool) {
 			}
 			a.api.SetService(service)
 			a.service, a.saved = service, c
-			a.page.Set("检索与筛选")
+			a.page.Set(pageSearch)
 		}, nil
 	}, func(accept func(), err error) {
 		if err != nil {
 			a.message.Set("连接失败 · " + err.Error())
-			a.page.Set("数据库连接")
+			a.page.Set(pageSettings)
 			return
 		}
 		accept()
@@ -140,9 +169,13 @@ func (a *app) open(c config.Connection, save bool) {
 }
 
 func main() {
+	if !allowStartup() {
+		return
+	}
 	mygo.App.SetLanguages("zh-Hans")
 	mygo.App.WhenReady(func() {
 		a := newApp("")
+		a.bindThemeSource(mygo.Theme.SetSource)
 		window := mygo.NewWindow(mygo.WindowOptions{
 			Title: "电子元件盒 · Electronic Drawer",
 			Width: 1320, Height: 840, MinWidth: 1000, MinHeight: 660,

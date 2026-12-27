@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -52,34 +53,87 @@ func (s Store) Save(c Connection) error {
 
 const DefaultHTTPPort = 17654
 
+var errInvalidPreferences = errors.New("无效的本机偏好")
+
 type preferences struct {
-	HTTPPort uint16 `json:"http_port"`
+	HTTPPort *uint16   `json:"http_port,omitempty"`
+	Theme    themeMode `json:"theme"`
 }
 
-func (s Store) LoadHTTPPort(fallback uint16) (uint16, error) {
+type themeMode string
+
+func normalizeTheme(value string) themeMode {
+	switch value {
+	case "light", "dark":
+		return themeMode(value)
+	default:
+		return "system"
+	}
+}
+
+// A bad theme value must not make a valid HTTP port unreadable.
+func (t *themeMode) UnmarshalJSON(data []byte) error {
+	var value string
+	_ = json.Unmarshal(data, &value)
+	*t = normalizeTheme(value)
+	return nil
+}
+
+func (s Store) loadPreferences() (preferences, error) {
+	prefs := preferences{Theme: "system"}
 	path, err := s.path("preferences.json")
 	if err != nil {
-		return fallback, err
+		return prefs, err
 	}
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return fallback, nil
+		return prefs, nil
 	}
 	if err != nil {
+		return prefs, err
+	}
+	// JSON null silently leaves a non-pointer struct unchanged.
+	if bytes.Equal(bytes.TrimSpace(b), []byte("null")) || json.Unmarshal(b, &prefs) != nil {
+		return prefs, errInvalidPreferences
+	}
+	return prefs, nil
+}
+
+func (s Store) LoadTheme() (string, error) {
+	prefs, err := s.loadPreferences()
+	return string(prefs.Theme), err
+}
+
+func (s Store) updatePreferences(update func(*preferences)) error {
+	prefs, err := s.loadPreferences()
+	// An explicit save can repair malformed JSON. Never replace an unreadable file.
+	if err != nil && !errors.Is(err, errInvalidPreferences) {
+		return err
+	}
+	update(&prefs)
+	return s.save("preferences.json", prefs)
+}
+
+func (s Store) SaveTheme(theme string) error {
+	return s.updatePreferences(func(p *preferences) { p.Theme = normalizeTheme(theme) })
+}
+
+func (s Store) LoadHTTPPort(fallback uint16) (uint16, error) {
+	prefs, err := s.loadPreferences()
+	if err != nil || prefs.HTTPPort == nil {
 		return fallback, err
 	}
-	var prefs preferences
-	if json.Unmarshal(b, &prefs) != nil || prefs.HTTPPort == 0 {
+	if *prefs.HTTPPort == 0 {
 		return fallback, errors.New("无效的 HTTP 端口")
 	}
-	return prefs.HTTPPort, nil
+	return *prefs.HTTPPort, nil
 }
 
 func (s Store) SaveHTTPPort(port uint16) error {
 	if port == 0 {
 		return errors.New("无效的 HTTP 端口")
 	}
-	return s.save("preferences.json", preferences{HTTPPort: port})
+	return s.updatePreferences(func(p *preferences) { p.HTTPPort = &port })
 }
 
 func (s Store) save(name string, data any) error {

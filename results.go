@@ -33,7 +33,7 @@ func (a *app) locationChips(row drawer.SearchResult, disabled *ui.Signal[bool], 
 					onNavigate()
 				}
 				a.target = boxTarget{loc.BoxID, loc.ID, row.ID}
-				a.page.Set("元件盒")
+				a.page.Set(pageBoxes)
 			}).Children(func() {
 				ui.Icon(boxGlyph).Style(s.Width(14), s.Height(14))
 				ui.Text(label).Style(s.FontSize(13), s.FontWeight(s.Bold), s.BreakAll(true))

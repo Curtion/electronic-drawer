@@ -64,10 +64,10 @@ func TestLocalAPIStaysAvailableAcrossDesktopConnectionAndStopsOnExit(t *testing.
 		}
 		var problem map[string]string
 		readAPI(t, base+"/api/meta", 503, &problem)
-		if !strings.Contains(problem["error"], "数据库连接") {
+		if !strings.Contains(problem["error"], "「设置」") {
 			t.Fatalf("未看到连接指引 %v", problem)
 		}
-		s.click("数据库连接")
+		s.click("设置")
 		s.fill("PostgreSQL 连接串", dsn)
 		s.click("测试连接")
 		s.expect("连接成功")
@@ -100,7 +100,7 @@ func TestLocalAPICopiesTheInventorySkillWithTheLiveAddress(t *testing.T) {
 	if !ok || field.Offscreen {
 		t.Fatal("缺少可见的 Skill 预览")
 	}
-	for _, entry := range []string{base, "GET /api/health", "GET /api/meta", "GET /api/boxes", "GET /api/boxes/{id}", "GET /api/tags", "GET /api/components", "A1", "扩展参数", "确认", "覆盖",
+	for _, entry := range []string{base, "「设置」", "GET /api/health", "GET /api/meta", "GET /api/boxes", "GET /api/boxes/{id}", "GET /api/tags", "GET /api/components", "A1", "扩展参数", "确认", "覆盖",
 		"POST /api/boxes", "PATCH /api/boxes/{id}", "POST /api/tags", "PATCH /api/tags/{id}", "POST /api/tags/merge",
 		"POST /api/components", "PATCH /api/components/{id}", "PUT /api/boxes/{id}/slots/{coord}", "POST /api/boxes/{id}/slots/{coord}/clear",
 		"POST /api/slots/move-or-swap", "POST /api/boxes/{id}/slots/batch", "application/json", "dry_run", "on_similar", "allow_swap", "overwrite", "force", "笔误", "删除元件盒", "彻底删除元器件"} {
@@ -201,10 +201,9 @@ func TestLocalAPIRejectsUnavailablePortsAndRecoversFromAStartupConflict(t *testi
 	occupied, listener := testPort(t)
 	recovered, free := testPort(t)
 	t.Run("启动时端口已被占用", func(t *testing.T) {
-		a := newApp(dir)
+		a := newTestApp(dir)
 		a.httpPort = uint16(listener.Addr().(*net.TCPAddr).Port)
-		s := screen{ui.NewTester(a.view, 1000, 660), t}
-		t.Cleanup(s.Close)
+		s := launchView(t, a.view, 1000, 660)
 		s.click("AI 接入")
 		s.expect("本地服务未启动", "已被占用")
 		if s.HasText("复制 Skill") {
@@ -249,7 +248,7 @@ func TestLocalAPIReadsRemainAvailableWhileSwitchingDatabases(t *testing.T) {
 	s, _, _ := searchScreen(t)
 	s.click("AI 接入")
 	endpoint := s.apiAddress() + "/api/meta"
-	s.click("数据库连接")
+	s.click("设置")
 	s.fill("PostgreSQL 连接串", replacement)
 	s.click("测试连接")
 	s.expect("连接成功")

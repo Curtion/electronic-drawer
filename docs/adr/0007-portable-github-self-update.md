@@ -13,4 +13,5 @@ Windows 桌面端接入 `mygo.Updater` 自更新能力时，采用 `-skip-instal
 
 - `mygo.json` 固化 Ed25519 公钥（`updates.publicKey`）与仓库源（`updates.github`）；对应私钥仅存于离线备份与 GitHub Actions Secret `MYGO_UPDATER_PRIVATE_KEY` 中，首个带更新的正式版发布后不可丢失，否则存量客户端将无法自更新。
 - 便携版运行期要求可执行文件保持为 `electronic-drawer.exe` 且位于可写目录（自更新会在同目录维护 `.mygo-files` 并在下次启动清理旧备份）；若用户重命名或目录不可写，应用须在检查与安装更新前拦截并明确提示。
+- 建议将便携版单独放在可写文件夹内。MyGo 在窗口创建前就会处理回滚与旧备份，若可能清理其他程序的文件，启动时会提示将本程序单独移到新目录。仅有其他程序或旧版的清单时可正常使用，但会禁用更新。首次下载无需清单，升级后的清单只应列出本程序。
 - 每个 `v*` GitHub Release 除便携版 `electronic-drawer.exe` 外，必须包含签名后的 `electronic-drawer-<version>-windows-amd64.tar.gz`、最多 3 个历史版本的 `*.delta` 增量补丁，以及校验无误后最后上传的 `update-windows-amd64.json`；正式版更新走 GitHub Release 的 latest 静态直链，预发布标签标记为 prerelease 且不覆盖 latest。

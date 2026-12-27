@@ -306,7 +306,7 @@ func (p *searchPage) searchResults(f searchForm, ready func() bool) {
 						controlButton("清空筛选", nil, secondaryBtn).OnClick(f.clearAll)
 						return
 					}
-					controlButton("前往元件盒", boxGlyph, primary).OnClick(func() { p.app.page.Set("元件盒") })
+					controlButton("前往元件盒", boxGlyph, primary).OnClick(func() { p.app.page.Set(pageBoxes) })
 				})
 				return
 			}

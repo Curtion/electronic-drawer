@@ -15,7 +15,7 @@ disable-model-invocation: true
 所有操作前先调用 `GET /api/health`，确认返回 `address` 且 `database_connected` 为 `true`。
 
 - 请求连接失败：请用户确认桌面应用已启动，并在「AI 接入」核对监听地址是否仍为 {{address}}。
-- `database_connected` 为 `false` 或其他接口返回 `503`：请用户先在桌面端「数据库连接」连接 PostgreSQL 后再继续。
+- `database_connected` 为 `false` 或其他接口返回 `503`：请用户先在桌面端的「设置」中连接 PostgreSQL 后再继续。
 
 ## 工作流
 

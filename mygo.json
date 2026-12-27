@@ -1,9 +1,12 @@
 {
-  "name": "Electronic Drawer",
+  "name": "electronic-drawer",
   "identifier": "com.curtion.electronicdrawer",
-  "version": "0.1.0",
   "icon": "resources/icon.png",
+  "resourcesExclude": ["icon.png"],
   "out": "build",
-  "ios": { "minimumSystemVersion": "17.0" },
-  "android": { "minSdk": 26 }
+  "windows": { "displayName": "电子元件盒" },
+  "updates": {
+    "publicKey": "K+F0g89FxB7DXUH1vRzgCIrVwN7mG3/rPxbHFSGYbvc=",
+    "github": "Curtion/electronic-drawer"
+  }
 }

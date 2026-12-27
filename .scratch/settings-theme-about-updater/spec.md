@@ -1,4 +1,4 @@
-Status: ready-for-agent
+Status: resolved
 
 # 应用设置页重构（数据库连接、主题、关于）与 MyGo 签名自更新规格
 
@@ -155,3 +155,24 @@ Status: ready-for-agent
 
 - **签名密钥现状**：本仓库专属 Ed25519 密钥对已通过 `go tool mygo keygen` 生成并保存在维护者本机桌面目录 `electronic-drawer-update-keys` 下，对应私钥已配置为仓库 `Curtion/electronic-drawer` 的 GitHub Actions Secret `MYGO_UPDATER_PRIVATE_KEY`，对应公钥为 `K+F0g89FxB7DXUH1vRzgCIrVwN7mG3/rPxbHFSGYbvc=`。私钥绝不可提交进代码仓库；维护者完成离线备份后可清理桌面临时副本，首个带自更新的正式版发布后该私钥不可丢失。
 - **关联架构文档**：分发形态与自更新架构取舍已记录于 ADR-0007，实现过程中若对发布契约或打包命名有调整需同步更新该文档。
+
+## Comments
+
+3 张工单共 19 项验收通过。[评审记录](review.md)逐项列出 Standards 的 7 项发现和 Spec 的 5 项发现，交叉项独立计数。
+
+| 工单 | 实现提交 | 通过项数 |
+| --- | --- | ---: |
+| [01 设置与主题](issues/01-settings-shell-and-theme.md) | `b5e2cd5`、`71ab114` | 6 |
+| [02 关于与签名自更新](issues/02-about-and-mygo-self-update.md) | `117e803` | 7 |
+| [03 便携版打包与发布](issues/03-portable-packaging-and-release-ci.md) | `aa618af` | 6 |
+| **合计** | | **19** |
+
+**集成验证**　3 张工单及最终合并提交 `d0f8463` 均通过 `pwsh -File scripts/test.ps1` 全量测试。合并提交与 `e72ea86` 的文件树一致。在 Linux、Go 1.27.5 和 PostgreSQL 18.6 环境下，41 项定向测试启用 `-race -count=5` 通过，`go test -race -count=1 ./...`、`go test -count=1 ./...`、`go vet ./...` 与 `go tool mygo vet .` 均通过。
+
+**桌面交互**　在两种窗口尺寸下用 MyGo `ui.NewTester` 实际点击控件，验证最小窗口内的失败提示可见，快速补查后版本号与「更新说明」链接同步切换。
+
+**签名与重启**　在隔离的无窗口样例中，使用项目锁定的 MyGo `v1.0.0-beta.16`、临时签名密钥和回环 HTTP 测试。错误签名遭拒，原文件不变。增量补丁可用时安装成功，补丁返回 `404` 或内容损坏时均回退到完整归档，更新后从原路径重启。加入目录保护后，验证了 `1.0.0 → 1.0.1 → 1.0.2` 连续升级、首启未确认时回滚、冲突清单及外来备份保护。
+
+**目录限制**　建议按 [ADR-0007](../../docs/adr/0007-portable-github-self-update.md) 将便携程序单独放在可写目录。应用在启动前检查回滚与清理风险，在检查更新和开始安装前核对目录。MyGo 接管下载和替换后，应用无法在下载完成与替换开始之间再次核验目录，其他进程在此期间修改清单或备份仍有风险。
+
+**构建与发布**　在干净的合并版本上运行 `go tool mygo build -platform windows/amd64 -skip-installer`，生成未签名的 `electronic-drawer.exe`（21,786,112 字节）。另用临时密钥完成 Windows 签名构建。`actionlint` 和 63 个 CI 脚本离线模拟场景通过。`ba2eb14` 修复复用草稿时旧补丁残留的问题，另有 26 项离线回归通过。未访问线上 GitHub，未使用正式私钥，未实际运行 GitHub Actions 或发布 Release。

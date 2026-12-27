@@ -174,12 +174,10 @@ func TestLibraryDeletionListsAffectedSlotsAndRefreshesCountsAfterReconfirmation(
 
 func TestLCSCCodeOpensTheOfficialLookupFromSlotLibraryAndSearch(t *testing.T) {
 	dsn := testdb.New(t)
-	a := newApp(t.TempDir())
-	a.httpPort = 0
+	a := newTestApp(t.TempDir())
 	var opened []string
 	a.openURL = func(url string) { opened = append(opened, url) }
-	s := screen{ui.NewTester(a.view, 1280, 800), t}
-	t.Cleanup(s.Close)
+	s := launchView(t, a.view, 1280, 800)
 	s.fill("PostgreSQL 连接串", dsn)
 	s.click("测试连接")
 	s.expect("连接成功")
