@@ -109,65 +109,6 @@ func TestFirstLaunchOffersBothConnectionForms(t *testing.T) {
 	}
 }
 
-func TestSettingsWarnOnlyWhenRemoteConnectionAllowsPlaintext(t *testing.T) {
-	const warning = "明文传输"
-	s := launch(t, t.TempDir())
-	s.expect("数据库连接")
-
-	s.fill("PostgreSQL 连接串", "postgresql://user:pass@192.168.1.10:5432/drawer")
-	s.leave(warning)
-
-	s.fill("PostgreSQL 连接串", "postgresql://user:pass@192.168.1.10:5432/drawer?sslmode=disable")
-	s.expect(warning)
-
-	s.fill("PostgreSQL 连接串", "postgresql://user:pass@192.168.1.10:5432/drawer?sslmode=prefer")
-	s.expect(warning)
-
-	s.fill("PostgreSQL 连接串", "postgresql://user:pass@127.0.0.1:5432/drawer?sslmode=disable")
-	s.leave(warning)
-
-	s.fill("PostgreSQL 连接串", "postgresql://user:pass@localhost:5432/drawer?sslmode=disable")
-	s.leave(warning)
-
-	s.fill("PostgreSQL 连接串", "postgresql://user:pass@[::1]:5432/drawer?sslmode=disable")
-	s.leave(warning)
-
-	s.fill("PostgreSQL 连接串", "host=127.0.0.1,192.168.1.10 dbname=drawer user=pg sslmode=allow")
-	s.expect(warning)
-
-	s.fill("PostgreSQL 连接串", "postgresql://user:pass@192.168.1.10:5432/drawer?sslmode=require")
-	s.leave(warning)
-
-	s.click("分项填写")
-	s.fill("主机", "192.168.1.10")
-	s.leave(warning)
-
-	s.click("SSL 模式")
-	s.click("disable")
-	s.expect(warning)
-
-	s.fill("主机", "localhost")
-	s.leave(warning)
-
-	s.fill("主机", "::1")
-	s.leave(warning)
-
-	s.fill("主机", "[::1]")
-	s.leave(warning)
-
-	s.fill("主机", "[2001:db8::1]")
-	s.expect(warning)
-
-	s.fill("主机", "db.example.com")
-	s.click("SSL 模式")
-	s.click("prefer")
-	s.expect(warning)
-
-	s.click("SSL 模式")
-	s.click("verify-ca")
-	s.leave(warning)
-}
-
 func startRefusingTLSPG(t *testing.T) (int, *atomic.Bool) {
 	t.Helper()
 	sslRequest := []byte{0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f}

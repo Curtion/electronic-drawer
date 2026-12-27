@@ -116,13 +116,6 @@ func (a *app) connectionSettings() {
 		})
 	}
 	success := func() bool { return tested.Get() != (config.Connection{}) && tested.Get() == current() }
-	plaintextWarning := func() bool {
-		if mode.Get() == 1 {
-			return drawer.AllowsRemotePlaintextHost(host.Get(), ssl.Get())
-		}
-		raw, err := (config.Connection{DSN: dsn.Get()}).StringForDriver()
-		return err == nil && drawer.AllowsRemotePlaintext(raw)
-	}
 
 	ui.Segmented(mode, "粘贴连接串", "分项填写").FillEqually().Label("连接方式")
 	ui.Show(func() bool { return mode.Get() == 0 }, func() {
@@ -154,9 +147,6 @@ func (a *app) connectionSettings() {
 		ui.Checkbox(reveal, "显示凭据")
 		ui.Spacer()
 		ui.Text("连接信息仅保存在本机").Style(muted)
-	})
-	ui.Show(plaintextWarning, func() {
-		ui.Text("当前 SSL 模式允许明文传输凭据与数据，建议仅在可信内网或加密隧道中使用").Style(s.TextColor(s.Palette.Warning), s.FontSize(13))
 	})
 	ui.Show(func() bool { return message.Get() != "" }, func() { ui.Text(message).Style(s.TextColor(s.Palette.Danger)) })
 	ui.Show(success, func() { ui.Text("连接成功").Style(s.TextColor(accent)) })
